@@ -1,13 +1,13 @@
 package com.cyrilgendarme.launchpadmini;
 
 import com.bitwig.extension.controller.api.*;
-import java.util.BitSet;
 import java.util.HashMap;
 import java.util.Map;
 
 /**
- * One track per row. The first three pads reset, lower and raise its key by semitones; the arrow turns the
- * row into the volume of the track, and back.
+ * One track per row, one of them selected. The first three pads reset, lower and raise the key of a track by
+ * semitones. The arrow of a row opens the volume view on its track: the first column then selects a track, and
+ * the last four are its volume.
  */
 class KeysMode implements Mode {
     private static final int RANGE = 12;
@@ -16,8 +16,9 @@ class KeysMode implements Mode {
     /** Changes with each press and release, which ends the repeats under way. */
     private int press;
     private final Model model;
-    /** Positions of the tracks whose row shows the volume. */
-    private final BitSet volumeRows = new BitSet();
+    /** First column of the volume, which fills from the bottom, column after column. */
+    private static final int VOLUME = 4;
+    private boolean volumeView;
     /** Shifts pressed while Bitwig is still adding the device, by position of the track. */
     private final Map<Integer, Integer> waiting = new HashMap<>();
     private final Shifter[] notes = new Shifter[Model.SIZE], audio = new Shifter[Model.SIZE];
@@ -30,7 +31,6 @@ class KeysMode implements Mode {
         this.model = model;
         for (int i = 0; i < Model.SIZE; i++) {
             Track track = Model.track(model.window, i);
-            track.volume().value().markInterested();
             track.trackType().markInterested();
             track.name().markInterested();
             track.color().markInterested();
@@ -59,18 +59,33 @@ class KeysMode implements Mode {
     }
 
     @Override
+    public void enter() { volumeView = false; }
+
+    @Override
     public void pad(int row, int col) {
-        Track track = Model.track(model.window, row);
-        if (!track.exists().get()) return;
-        if (volumeRows.get(track.position().get())) {
-            track.volume().value().setImmediately(VolumeSteps.value(col));
-            model.say(track.name().get() + ": " + VolumeSteps.name(col));
+        if (volumeView) {
+            volumePad(row, col);
             return;
         }
+        Track track = Model.track(model.window, row);
+        if (!track.exists().get()) return;
+        if (!model.isSelected(row)) model.selectPlaying(row);
         if (col > 2) return;
         shift(row, col);
         if (col > 0) repeat(row, col, track.position().get(), ++press, HOLD);
     }
+
+    private void volumePad(int row, int col) {
+        if (col == 0) {
+            if (Model.track(model.window, row).exists().get()) model.selectPlaying(row);
+        } else if (col >= VOLUME && model.track.exists().get()) {
+            int step = step(row, col);
+            model.track.volume().value().setImmediately(VolumeSteps.value(step));
+            model.say(model.track.name().get() + ": " + VolumeSteps.name(step));
+        }
+    }
+
+    private static int step(int row, int col) { return (col - VOLUME) * Model.SIZE + Model.SIZE - 1 - row; }
 
     @Override
     public void release() { press++; }
@@ -115,10 +130,13 @@ class KeysMode implements Mode {
         model.say(track.name().get() + ": " + (semitones > 0 ? "+" : "") + semitones + " semitones");
     }
 
+    /** Opens the volume of this track; the arrow of the selected track closes it. */
     @Override
     public void side(int row) {
-        Track track = Model.track(model.window, row);
-        if (track.exists().get()) volumeRows.flip(track.position().get());
+        if (!Model.track(model.window, row).exists().get()) return;
+        boolean selected = model.isSelected(row);
+        volumeView = !(volumeView && selected);
+        if (!selected) model.selectPlaying(row);
     }
 
     @Override
@@ -126,28 +144,45 @@ class KeysMode implements Mode {
         for (int row = 0; row < Model.SIZE; row++) {
             Track track = Model.track(model.window, row);
             if (!track.exists().get()) continue;
-            boolean volume = volumeRows.get(track.position().get());
-            surface.side(row, volume ? Led.GREEN : Led.GREY);
-            if (volume) {
-                int closest = VolumeSteps.closest(track.volume().value().get());
-                for (int col = 0; col < Model.SIZE; col++) {
-                    surface.pad(row, col, col == closest ? Led.GREEN : col < closest ? Led.rgb(0, 40, 4) : Led.OFF);
-                }
-                continue;
+            boolean selected = model.isSelected(row);
+            surface.side(row, !selected ? Led.GREY : volumeView ? Led.GREEN : Led.WHITE);
+            if (volumeView) surface.pad(row, 0, selected ? Led.WHITE : color(track));
+            else renderKey(surface, row, track, selected);
+        }
+        if (volumeView && model.track.exists().get()) renderVolume(surface);
+    }
+
+    /** Colour of the track, brighter when it plays. */
+    private static Led color(Track track) {
+        ColorValue color = track.color();
+        return Led.of(color.red(), color.green(), color.blue(), track.isStopped().get() ? 0.12 : 0.6);
+    }
+
+    private void renderVolume(Surface surface) {
+        int closest = VolumeSteps.closest(model.track.volume().value().get());
+        for (int row = 0; row < Model.SIZE; row++) {
+            for (int col = VOLUME; col < Model.SIZE; col++) {
+                int step = step(row, col);
+                if (step <= closest) surface.pad(row, col, step == closest ? Led.GREEN : Led.rgb(0, 40, 4));
             }
-            Shifter shifter = shifter(row);
-            if (shifter == null) continue;
-            int shift = shift(shifter);
-            boolean playing = !track.isStopped().get();
-            surface.pad(row, 0, shift != 0 ? Led.WHITE : Led.GREY);
-            surface.pad(row, 1, playing ? Led.BLUE : Led.DIM_BLUE);
-            surface.pad(row, 2, playing ? Led.ORANGE : Led.DIM_ORANGE);
-            // The five other pads count the semitones: one pad each up to 5, then a second and third colour
-            for (int i = 0; i < 5; i++) {
-                int layer = Math.max(0, (Math.abs(shift) - i + 4) / 5);
-                if (layer > 0) surface.pad(row, 3 + i, layer == 1 ? (shift < 0 ? Led.DIM_BLUE : Led.DIM_ORANGE)
-                        : layer == 2 ? (shift < 0 ? Led.BLUE : Led.ORANGE) : Led.WHITE);
-            }
+        }
+    }
+
+    private void renderKey(Surface surface, int row, Track track, boolean selected) {
+        // The five last pads select the track: a faint light shows which one is
+        if (selected) for (int col = 3; col < Model.SIZE; col++) surface.pad(row, col, Led.GREY);
+        Shifter shifter = shifter(row);
+        if (shifter == null) return;
+        int shift = shift(shifter);
+        boolean playing = !track.isStopped().get();
+        surface.pad(row, 0, shift != 0 ? Led.WHITE : Led.GREY);
+        surface.pad(row, 1, playing ? Led.BLUE : Led.DIM_BLUE);
+        surface.pad(row, 2, playing ? Led.ORANGE : Led.DIM_ORANGE);
+        // They also count the semitones: one pad each up to 5, then a second and third colour
+        for (int i = 0; i < 5; i++) {
+            int layer = Math.max(0, (Math.abs(shift) - i + 4) / 5);
+            if (layer > 0) surface.pad(row, 3 + i, layer == 1 ? (shift < 0 ? Led.DIM_BLUE : Led.DIM_ORANGE)
+                    : layer == 2 ? (shift < 0 ? Led.BLUE : Led.ORANGE) : Led.WHITE);
         }
     }
 }

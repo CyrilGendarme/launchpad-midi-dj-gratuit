@@ -135,13 +135,28 @@ In Drums and User, every step pad is always a step. The loop is the number of st
 
 ### Keys: key and volume
 
-Each row is one of the 8 tracks shown in Session.
+Each row is one of the 8 tracks shown in Session. The arrow of the selected track is lit white, or green in the
+volume view.
+
+**Key view**, shown when you press Keys:
 
 - **Column 1:** back to the original key.
 - **Columns 2 and 3:** one semitone down or up per press, up to 12. Hold to keep going.
 - **Columns 4 to 8:** show the shift (blue: down, orange: up).
-- **Arrow column:** turns the row into the track's volume, and back. The eight pads are -30, -24, -18, -14,
-  -10, -6, -3 and 0 dB. When the volume is between two of them, the closest one lights up.
+- **Any pad of a row** also selects its track. Columns 4 to 8 do only that.
+- **Arrow column:** opens the volume view on the track of that row.
+
+**Volume view**, for the selected track:
+
+- **Column 1:** selects a track. The selected one is white, the others have their track color, brighter when they
+  play.
+- **Columns 5 to 8:** its volume in 32 steps of about 1 dB, from -30 dB at the bottom of column 5 to 0 dB at the top
+  of column 8. The volume fills each column from the bottom, up to the closest step.
+- **Arrow column:** the green arrow goes back to the key view, and so does the Keys button. Another arrow moves to
+  its track.
+
+Selecting a track on the grid also selects the clip that it plays. The four top arrows move through tracks and
+scenes in both views, as in Session.
 
 The first shift adds a device to the track: **Note Transpose** before an instrument, **Pitch Shifter** at the
 end of an audio track or group. If the track already has one, that one is used, and reset sets it to 0. Tracks

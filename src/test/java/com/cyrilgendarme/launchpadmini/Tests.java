@@ -53,7 +53,8 @@ public class Tests {
         tests.put("samples track is created", t -> t.createSamples());
         tests.put("keys shift one track", t -> t.keys());
         tests.put("keys add the device when missing", t -> t.keysInsert());
-        tests.put("volume rows", t -> t.volumeRow());
+        tests.put("keys select a track", t -> t.keysSelect());
+        tests.put("volume of the selected track", t -> t.volumeView());
         int failed = 0;
         for (var test : tests.entrySet()) {
             try {
@@ -203,11 +204,14 @@ public class Tests {
     }
 
     private void volumes() {
-        require(Math.abs(VolumeSteps.value(7) - 0.7937) < 0.0001, "0 dB");
-        for (int i = 0; i < 8; i++) same(i, VolumeSteps.closest(VolumeSteps.value(i)));
-        same(7, VolumeSteps.closest(0.78));
-        same(7, VolumeSteps.closest(1));
+        require(Math.abs(VolumeSteps.value(31) - 0.7937) < 0.0001, "0 dB");
+        require(Math.abs(VolumeSteps.value(0) - 0.2510) < 0.0001, "-30 dB");
+        for (int i = 0; i < 32; i++) same(i, VolumeSteps.closest(VolumeSteps.value(i)));
+        same(31, VolumeSteps.closest(1));
         same(0, VolumeSteps.closest(0));
+        same("-30.0 dB", VolumeSteps.name(0));
+        same("-1.0 dB", VolumeSteps.name(30));
+        same("0.0 dB", VolumeSteps.name(31));
     }
 
     // Modes
@@ -729,20 +733,93 @@ public class Tests {
         same(1.0, ((Number) bitwig.values.get(shifter(4, "PITCH"))).doubleValue());
     }
 
-    private void volumeRow() {
+    /** Bitwig selects the tracks asked for, each with its volume; track 5 plays scene 9, the others nothing. */
+    private void selectable(int first) {
+        java.util.function.IntConsumer select = selected -> {
+            for (int i = 0; i < 8; i++) bitwig.set(WINDOW + "[" + i + "].createEqualsValue", i == selected);
+            bitwig.set(T + ".name", "Track " + selected);
+            bitwig.set(SLOTS + "[9].isPlaying", selected == 5);
+        };
+        select.accept(first);
+        bitwig.reaction = call -> {
+            for (int i = 0; i < 8; i++) if (call.equals(WINDOW + "[" + i + "].selectInEditor[]")) select.accept(i);
+        };
+    }
+
+    private void volumeView() {
         start();
+        selectable(0);
         press(Surface.KEYS);
+        lit(Surface.sideIndex(0), Led.WHITE);
         side(2);
-        pad(2, 7);
-        String volume = WINDOW + "[2].volume.value";
+        called(WINDOW + "[2].selectInEditor[]");
+        lit(Surface.sideIndex(2), Led.GREEN);
+        lit(Surface.padIndex(2, 0), Led.WHITE);
+        String volume = T + ".volume.value";
+        pad(0, 7); // top right: 0 dB
         require(Math.abs((Double) bitwig.values.get(volume) - 0.7937) < 0.0001, "0 dB");
-        bitwig.set(volume, 0.65); // between -6 dB (0.63) and -3 dB (0.71): closest is -6
-        lit(Surface.padIndex(2, 5), Led.GREEN);
-        lit(Surface.padIndex(2, 6), Led.OFF);
+        for (int row = 0; row < 8; row++) for (int col = 4; col < 8; col++) lit(Surface.padIndex(row, col), row == 0 && col == 7 ? Led.GREEN : Led.rgb(0, 40, 4));
+        pad(7, 4); // bottom left: -30 dB
+        require(Math.abs((Double) bitwig.values.get(volume) - 0.2510) < 0.0001, "-30 dB");
+        lit(Surface.padIndex(7, 4), Led.GREEN);
+        lit(Surface.padIndex(6, 4), Led.OFF);
+        bitwig.set(volume, VolumeSteps.value(9) + 0.001); // changed on screen: the closest step
+        lit(Surface.padIndex(6, 5), Led.GREEN);
+        lit(Surface.padIndex(5, 5), Led.OFF);
+        lit(Surface.padIndex(0, 4), Led.rgb(0, 40, 4));
+        double before = (Double) bitwig.values.get(volume);
+        for (int col = 1; col < 4; col++) pad(3, col); // nothing there
+        same(before, bitwig.values.get(volume));
+        lit(Surface.sideIndex(2), Led.GREEN);
+        bitwig.run(1000);
+        bitwig.calls.clear();
+        pad(5, 0); // selects the track, and the clip it plays
+        bitwig.run(1000);
+        called(WINDOW + "[5].selectInEditor[]");
+        called(SLOTS + ".select[9]");
+        notCalled("volume");
+        notCalled("launch");
+        lit(Surface.sideIndex(5), Led.GREEN);
+        side(7); // the arrow of another track moves there
+        lit(Surface.sideIndex(7), Led.GREEN);
+        bitwig.run(1000);
+        same(SLOTS + ".select[9]", bitwig.calls.get(bitwig.calls.size() - 1)); // plays nothing: the scene stays
+        press(Surface.DOWN);
+        called(T + ".selectNext[]");
+        press(Surface.RIGHT);
+        called(SLOTS + ".select[10]");
+        side(7); // the green arrow goes back
+        lit(Surface.sideIndex(7), Led.WHITE);
+        lit(Surface.padIndex(7, 1), Led.BLUE);
         side(7);
         lit(Surface.sideIndex(7), Led.GREEN);
-        side(2);
-        lit(Surface.sideIndex(2), Led.GREY);
+        press(Surface.KEYS);
+        lit(Surface.sideIndex(7), Led.WHITE);
         notCalled("insertBitwigDevice");
+    }
+
+    private void keysSelect() {
+        start();
+        selectable(0);
+        device(1, 0);
+        press(Surface.KEYS);
+        lit(Surface.padIndex(0, 7), Led.GREY);
+        pad(5, 6); // selects only
+        bitwig.run(1000);
+        called(WINDOW + "[5].selectInEditor[]");
+        called(SLOTS + ".select[9]");
+        notCalled("setRaw");
+        notCalled("insertBitwigDevice");
+        lit(Surface.sideIndex(5), Led.WHITE);
+        lit(Surface.padIndex(5, 7), Led.GREY);
+        lit(Surface.padIndex(0, 7), Led.OFF);
+        pad(1, 2); // shifts and selects
+        same(1.0, ((Number) bitwig.values.get(shifter(1, "COARSE"))).doubleValue());
+        lit(Surface.sideIndex(1), Led.WHITE);
+        bitwig.run(1000);
+        bitwig.calls.clear();
+        pad(1, 2); // selected already: the scene is left alone
+        bitwig.run(1000);
+        notCalled("select");
     }
 }

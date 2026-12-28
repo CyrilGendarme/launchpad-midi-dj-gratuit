@@ -34,6 +34,10 @@ class Model {
     private final Device[] drumMachines = new Device[TRACKS];
     private final Device selectedDrumMachine;
     private boolean creating;
+    /** True for the row of the window that shows the selected track. */
+    private final BooleanValue[] isSelected = new BooleanValue[SIZE];
+    /** Changes with each track selected by {@link #selectPlaying}, which ends the wait for the one before. */
+    private int selecting;
     private int scene;
     private boolean tracksAreRows = true;
 
@@ -57,6 +61,7 @@ class Model {
         track.name().markInterested();
         track.position().markInterested();
         track.trackType().markInterested();
+        track.volume().value().markInterested();
         track.hasNext().markInterested();
         track.hasPrevious().markInterested();
         slots = track.clipLauncherSlotBank();
@@ -73,6 +78,10 @@ class Model {
         window.sceneBank().scrollPosition().markInterested();
         window.sceneBank().itemCount().markInterested();
         window.sceneBank().setIndication(true);
+        for (int i = 0; i < SIZE; i++) {
+            isSelected[i] = track(window, i).createEqualsValue(track);
+            isSelected[i].markInterested();
+        }
 
         all = host.createTrackBank(TRACKS, 0, 0, true);
         all.itemCount().markInterested();
@@ -168,6 +177,28 @@ class Model {
         // Once Bitwig is on the track, select its slot in the same scene
         int target = scene;
         host.scheduleTask(() -> select(target), 60);
+    }
+
+    boolean isSelected(int row) { return isSelected[row].get(); }
+
+    /** Selects the track of this row of the window, and the clip that it plays; without one, the scene stays. */
+    void selectPlaying(int row) {
+        track(window, row).selectInEditor();
+        selectPlaying(row, ++selecting, 10);
+    }
+
+    private void selectPlaying(int row, int current, int tries) {
+        host.scheduleTask(() -> {
+            if (current != selecting) return;
+            if (isSelected(row)) select(playingScene());
+            else if (tries > 0) selectPlaying(row, current, tries - 1);
+        }, 50);
+    }
+
+    /** Scene of the clip that the selected track plays, or the selected scene. */
+    private int playingScene() {
+        for (int i = 0; i < SCENES; i++) if (slot(slots, i).isPlaying().get()) return i;
+        return scene;
     }
 
     /** First device of this kind on the track; it may not exist. */

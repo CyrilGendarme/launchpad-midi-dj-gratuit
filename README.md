@@ -8,8 +8,8 @@ It replaces Bitwig's own Launchpad Mini MK3 script.
 ## State
 
 - Tested in simulation: `./build.sh test` plays the Launchpad against a stand-in for Bitwig.
-- **Not yet tested in Bitwig or on a real Launchpad.** To check first: the clip follows the selection, the
-  offsets, the transpose devices, and the creation of the "Samples" track.
+- It loads in Bitwig 6.1.3 with a real Launchpad Mini MK3. Each mode still has to be **checked there**: the
+  offsets, the shift on audio tracks and the creation of the "Samples" track first.
 - Written against the API of Bitwig 6.1.3 (it asks for API 18).
 
 ## Install

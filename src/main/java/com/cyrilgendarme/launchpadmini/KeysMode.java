@@ -2,6 +2,8 @@ package com.cyrilgendarme.launchpadmini;
 
 import com.bitwig.extension.controller.api.*;
 import java.util.BitSet;
+import java.util.HashMap;
+import java.util.Map;
 
 /**
  * One track per row. The first three pads reset, lower and raise its key by semitones; the arrow turns the
@@ -12,6 +14,8 @@ class KeysMode implements Mode {
     private final Model model;
     /** Positions of the tracks whose row shows the volume. */
     private final BitSet volumeRows = new BitSet();
+    /** Shifts pressed while Bitwig is still adding the device, by position of the track. */
+    private final Map<Integer, Integer> waiting = new HashMap<>();
     private final Shifter[] notes = new Shifter[Model.SIZE], audio = new Shifter[Model.SIZE];
     private final Device[] drums = new Device[Model.SIZE];
 
@@ -26,8 +30,8 @@ class KeysMode implements Mode {
             track.trackType().markInterested();
             track.name().markInterested();
             track.color().markInterested();
-            notes[i] = shifter(track, Model.NOTE_TRANSPOSE, "CONTENTS/COARSE");
-            audio[i] = shifter(track, Model.PITCH_SHIFTER, "CONTENTS/PITCH");
+            notes[i] = shifter(track, Model.NOTE_TRANSPOSE, "COARSE");
+            audio[i] = shifter(track, Model.PITCH_SHIFTER, "PITCH");
             drums[i] = device(track, Model.DRUM_MACHINE);
         }
     }
@@ -73,16 +77,23 @@ class KeysMode implements Mode {
             model.say(track.name().get() + ": no key to shift on this track");
             return;
         }
-        int target = col == 0 ? 0 : Math.max(-RANGE, Math.min(RANGE, shift(shifter) + (col == 1 ? -1 : 1)));
-        if (shifter.device().exists().get()) {
+        int position = track.position().get();
+        boolean exists = shifter.device().exists().get();
+        int current = exists ? shift(shifter) : waiting.getOrDefault(position, 0);
+        int target = col == 0 ? 0 : Math.max(-RANGE, Math.min(RANGE, current + (col == 1 ? -1 : 1)));
+        if (exists) {
             set(track, shifter, target);
-        } else if (target != 0) {
-            if (shifter == notes[row]) track.startOfDeviceChainInsertionPoint().insertBitwigDevice(Model.NOTE_TRANSPOSE);
-            else track.endOfDeviceChainInsertionPoint().insertBitwigDevice(Model.PITCH_SHIFTER);
-            int position = track.position().get();
-            model.whenReady(() -> track.position().get() == position && shifter.device().exists().get(),
-                    () -> set(track, shifter, target), 20);
+            return;
         }
+        boolean isAdding = waiting.containsKey(position);
+        if (!isAdding && target == 0) return;
+        waiting.put(position, target);
+        if (isAdding) return;
+        if (shifter == notes[row]) track.startOfDeviceChainInsertionPoint().insertBitwigDevice(Model.NOTE_TRANSPOSE);
+        else track.endOfDeviceChainInsertionPoint().insertBitwigDevice(Model.PITCH_SHIFTER);
+        model.host.scheduleTask(() -> waiting.remove(position), 3000);
+        model.whenReady(() -> track.position().get() == position && shifter.device().exists().get(),
+                () -> set(track, shifter, waiting.getOrDefault(position, target)), 40);
     }
 
     private void set(Track track, Shifter shifter, int semitones) {

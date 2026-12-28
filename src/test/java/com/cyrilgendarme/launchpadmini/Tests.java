@@ -438,9 +438,18 @@ public class Tests {
         press(Surface.KEYS);
         bitwig.reaction = call -> { if (call.contains("insertBitwigDevice")) { device(0, 0); device(4, 1); } };
         pad(0, 1);
-        bitwig.run(2000);
+        bitwig.run(10);
         called(WINDOW + "[0].startOfDeviceChainInsertionPoint.insertBitwigDevice[" + Model.NOTE_TRANSPOSE + "]");
+        bitwig.run(2000);
         same(-1.0, ((Number) bitwig.values.get(shifter(0, "COARSE"))).doubleValue());
+        // Pressed again before the device is there: one device, and both presses count
+        bitwig.reaction = call -> {};
+        for (int i = 0; i < 3; i++) pad(5, 2);
+        same(1L, bitwig.calls.stream().filter(c -> c.startsWith(WINDOW + "[5].start")).count());
+        device(5, 0);
+        bitwig.run(2000);
+        same(3.0, ((Number) bitwig.values.get(shifter(5, "COARSE"))).doubleValue());
+        bitwig.reaction = call -> { if (call.contains("insertBitwigDevice")) device(4, 1); };
         bitwig.set(WINDOW + "[4].trackType", "Audio");
         bitwig.values.remove(WINDOW + "[4].devices13[0].exists");
         pad(4, 2);

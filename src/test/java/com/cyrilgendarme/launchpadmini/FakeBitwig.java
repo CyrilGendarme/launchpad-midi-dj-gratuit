@@ -86,6 +86,8 @@ class FakeBitwig {
                 case "createParameter" -> path + "." + args[0];
                 default -> path + "." + name;
             };
+            // Bitwig ignores an id it does not know: the ids seen on the real device have no prefix
+            if (name.equals("createParameter")) require(!((String) args[0]).contains("/"), "unknown parameter " + args[0]);
             Class<?> type = method.getReturnType();
             // bitwig.jar has lost its generics: give items every interface the extension casts them to
             if (name.equals("getItemAt")) type = item(path);

@@ -142,6 +142,11 @@ folder set in the controller's settings, or leaves the pads empty for you to dro
 | 1 to 4 | Play one of the 32 samples and select it |
 | 5 to 8 | 32 steps of the selected sample |
 
+- **Volume of a sample:** press the sample that is already selected. It plays, and the four right columns become the
+  same green fader as in Drums. The first sample is selected at the start.
+- **Volume of one step:** hold a step for 0.4 s, as in Drums. The yellow fader sets the velocity of that step only.
+  Whether a sample gets quieter depends on the velocity setting of its Sampler.
+- To leave a fader, press any pad in the four left columns: they show the samples, or the steps in lines of four.
 - **Arrow column 1 to 7:** length of a step, 1/32, 1/16, 1/8, 1/4, 1/2, 1 or 2 **beats**.
 - **Arrow column 8:** plays or stops the pattern.
 
@@ -231,5 +236,6 @@ Set `BITWIG_JAR` if Bitwig is not in its usual folder. On Windows, run the scrip
 | `SessionMode`, `DrumMode`, `SampleMode`, `KeysMode` | The four modes |
 | `Pattern` | Steps, step length and loop of the selected clip |
 | `DrumGrid`, `VolumeSteps`, `StepLengths` | Offsets, volumes and step lengths |
+| `StepVolume` | Volume of a drum, a sample or a step |
 | `Memory` | What is saved in the project |
 | `src/test` | Stand-in for Bitwig and the tests |

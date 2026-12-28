@@ -3,10 +3,8 @@ package com.cyrilgendarme.launchpadmini;
 import com.bitwig.extension.controller.api.*;
 import java.util.ArrayList;
 import java.util.BitSet;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -15,10 +13,8 @@ import java.util.UUID;
  * The last rows are the steps of the selected item. Two views: five offsets and 16 steps, or three and 32.
  * A fader on the right columns takes over for the volume of one item, or of one step.
  */
-class DrumMode implements Mode {
-    private static final int VELOCITY = 100, FIRST_KEY = 36, MAX_VELOCITY = 127;
-    /** Milliseconds after which a press on a step is a long one. */
-    private static final int LONG_PRESS = 400;
+class DrumMode implements Mode, StepVolume.Steps {
+    private static final int VELOCITY = 100, FIRST_KEY = 36;
     private static final int STEPS = 16;
     static final int MAX_STEPS = 32;
     private static final String TRACK = "Drums";
@@ -38,16 +34,7 @@ class DrumMode implements Mode {
     private boolean longView;
     /** First item shown, selected item: places in the list of items. */
     private int firstItem, selected;
-    /** What the fader sets, or null when it is not shown. */
-    private Target target;
-    /** Steps being pressed, by pad. */
-    private final Map<Integer, Hold> holds = new HashMap<>();
-
-    /** An item, or one of its steps (-1: none), on the track and scene where it was chosen. */
-    private record Target(int key, int step, String track, int position, int scene) {}
-
-    /** A pressed step. If it had a note, the release deletes it, unless the press was a long one. */
-    private record Hold(Target step, boolean hadNote) {}
+    private final StepVolume volume;
 
     /** Items muted while they have no note yet: their next notes are written muted. */
     private final Set<String> mutedEmpty = new HashSet<>();
@@ -59,6 +46,7 @@ class DrumMode implements Mode {
     DrumMode(Model model) {
         this.model = model;
         pattern = new Pattern(model, model.drumClip, new int[] {STEPS, MAX_STEPS}, 6, true, 0, key -> offset(key, notes(key)));
+        volume = new StepVolume(model, pattern, this);
     }
 
     /** Keys of the items: the filled pads of the drum machine, or every key from C1 for another instrument. */
@@ -130,7 +118,8 @@ class DrumMode implements Mode {
         return true;
     }
 
-    private String name(int key) {
+    @Override
+    public String name(int key) {
         String name = model.padExists(key) ? model.pad(key).name().get() : "";
         return name.isBlank() ? "Key " + key : name;
     }
@@ -138,7 +127,7 @@ class DrumMode implements Mode {
     /** Goes to the drum track: the selected one if it has a Drum Machine, else the first that has, else a new one. */
     @Override
     public void enter() {
-        closeFader();
+        volume.close();
         if (!model.isDrumTrackSelected(SampleMode.TRACK)) {
             int position = model.findDrumTrack(SampleMode.TRACK);
             if (position >= 0) model.selectTrack(position);
@@ -155,7 +144,7 @@ class DrumMode implements Mode {
             enter();
             return;
         }
-        closeFader();
+        volume.close();
         longView = !longView;
         pattern.show(longView ? MAX_STEPS : STEPS);
         model.say("Drums: " + pattern.shown() + " steps");
@@ -167,7 +156,7 @@ class DrumMode implements Mode {
     /** Adds a track with the kit, next to the ones there are. */
     @Override
     public void shiftEnter() {
-        closeFader();
+        volume.close();
         String name = TRACK;
         for (int i = 2; model.findTrack(name) >= 0; i++) name = TRACK + " " + i;
         model.createDrumTrack(name, this::loadKit);
@@ -186,17 +175,13 @@ class DrumMode implements Mode {
 
     @Override
     public void pad(int row, int col) {
-        if (target() != null) {
-            // A press outside the fader leaves it, and does nothing else
-            if (col >= Fader.FIRST_COLUMN) setVolume(Fader.level(row, col)); else closeFader();
-            return;
-        }
+        if (volume.pad(row, col)) return;
         List<Integer> items = items();
         clamp(items);
         if (row >= stepRow()) {
             Integer key = item(items, selected - firstItem);
             int step = (row - stepRow()) * Model.SIZE + col;
-            if (key != null) pressStep(key, step, row * Model.SIZE + col);
+            if (key != null) volume.pressStep(key, step, row, col);
             return;
         }
         Integer key = item(items, col);
@@ -211,7 +196,7 @@ class DrumMode implements Mode {
             boolean selects = !wasSelected && isBeyond(offset) && rowOf(offset) == row - 1;
             selected = firstItem + col;
             if (wasSelected && offsetAt(row - 1) == offset) {
-                openFader(targetOf(key, -1));
+                volume.open(key);
                 return;
             }
             boolean moves = pattern.exists() && offsetAt(row - 1) != offset && !selects;
@@ -220,112 +205,20 @@ class DrumMode implements Mode {
         }
     }
 
-    private void pressStep(int key, int step, int pad) {
-        // A note after the loop was silent: the press makes it heard, it does not delete it
-        boolean wasSilent = pattern.exists() && step >= pattern.steps();
-        boolean hadNote = pattern.exists() && !wasSilent && !notes(key, step).isEmpty();
-        if (!hadNote) pattern.edit(step, () -> toggleStep(key, step, wasSilent));
-        Hold hold = new Hold(targetOf(key, step), hadNote);
-        holds.put(pad, hold);
-        model.host.scheduleTask(() -> {
-            if (holds.get(pad) != hold || !isHere(hold.step())) return;
-            openFader(hold.step());
-            model.host.requestFlush();
-        }, LONG_PRESS);
-    }
-
     @Override
-    public void release(int row, int col) {
-        Hold hold = holds.remove(row * Model.SIZE + col);
-        if (hold == null || !hold.hadNote() || !isHere(hold.step())) return;
-        pattern.edit(() -> toggleStep(hold.step().key(), hold.step().step(), false));
-    }
-
-    // Volume of an item or of a step
-
-    private Target targetOf(int key, int step) {
-        return new Target(key, step, model.track.name().get(), model.track.position().get(), model.scene());
-    }
-
-    /** True while its track is selected, and its scene too for a step. */
-    private boolean isHere(Target t) { return t.equals(new Target(t.key(), t.step(), model.track.name().get(), model.track.position().get(), t.step() < 0 ? t.scene() : model.scene())); }
-
-    /** What the fader sets. It closes by itself when the item or the note is gone. */
-    private Target target() {
-        if (target != null && !(isHere(target) && exists(target))) target = null;
-        return target;
-    }
-
-    private boolean exists(Target t) {
-        return t.step() < 0 ? model.padExists(t.key()) : pattern.exists() && !notes(t.key(), t.step()).isEmpty();
-    }
-
-    private void openFader(Target t) {
-        holds.clear();
-        if (!exists(t)) {
-            if (t.step() < 0) model.say(name(t.key()) + ": no volume, as it is not a pad of a Drum Machine");
-            return;
-        }
-        target = t;
-        model.say(volumeName(t));
-    }
-
-    private void closeFader() {
-        holds.clear();
-        target = null;
-    }
-
-    private void setVolume(int level) {
-        if (target.step() < 0) {
-            model.pad(target.key()).volume().value().setImmediately(VolumeSteps.value(level));
-            model.say(name(target.key()) + ": " + VolumeSteps.name(level));
-            return;
-        }
-        double velocity = Math.round((level + 1.0) * MAX_VELOCITY / VolumeSteps.COUNT) / (double) MAX_VELOCITY;
-        BitSet ticks = notes(target.key(), target.step());
-        for (int t = ticks.nextSetBit(0); t >= 0; t = ticks.nextSetBit(t + 1)) clip().getStep(0, t, target.key()).setVelocity(velocity);
-        model.say(name(target.key()) + ", step " + (target.step() + 1) + ": velocity " + Math.round(velocity * MAX_VELOCITY));
-    }
-
-    private String volumeName(Target t) {
-        return t.step() < 0 ? name(t.key()) + ": " + VolumeSteps.name(level(t)) + " (volume of the drum)"
-                : name(t.key()) + ", step " + (t.step() + 1) + ": velocity " + Math.round(velocity(t) * MAX_VELOCITY);
-    }
-
-    private double velocity(Target t) { return clip().getStep(0, notes(t.key(), t.step()).nextSetBit(0), t.key()).velocity(); }
-
-    /** Level of the fader closest to the volume. */
-    private int level(Target t) {
-        if (t.step() < 0) return VolumeSteps.closest(model.pad(t.key()).volume().value().get());
-        return Math.max(0, (int) Math.round(velocity(t) * VolumeSteps.COUNT) - 1);
-    }
-
-    /** The fader, green for an item and yellow for a step. On its left, four per row, the items or the steps: the one it sets pulses. */
-    private void renderFader(Surface surface, List<Integer> items) {
-        boolean isItem = target.step() < 0;
-        Fader.render(surface, level(target), isItem ? Led.GREEN : Led.YELLOW, isItem ? Led.FADER_GREEN : Led.FADER_YELLOW);
-        for (int i = 0; i < (isItem ? Model.SIZE : pattern.shown()); i++) {
-            Led led;
-            if (isItem) {
-                Integer key = item(items, i);
-                led = key == null ? Led.OFF : key == target.key() ? Led.pulse(Led.P_WHITE) : color(key, 0.3);
-            } else {
-                led = i == target.step() ? Led.pulse(Led.P_WHITE) : i >= pattern.steps() ? Led.OFF
-                        : notes(target.key(), i).isEmpty() ? Led.rgb(4, 4, 4) : color(target.key(), 0.3);
-            }
-            surface.pad(i / Fader.FIRST_COLUMN, i % Fader.FIRST_COLUMN, led);
-        }
-    }
+    public void release(int row, int col) { volume.release(row, col); }
 
     /** Ticks of the notes of a key on this step. */
-    private BitSet notes(int key, int step) {
+    @Override
+    public BitSet notes(int key, int step) {
         BitSet all = notes(key), found = new BitSet();
         int offset = offset(key, all), length = pattern.ticks(), perStep = pattern.ticksPerStep();
         for (int t = all.nextSetBit(0); t >= 0; t = all.nextSetBit(t + 1)) if (DrumGrid.step(t, offset, length, perStep) == step) found.set(t);
         return found;
     }
 
-    private void toggleStep(int key, int step, boolean wasSilent) {
+    @Override
+    public void toggleStep(int key, int step, boolean wasSilent) {
         int length = pattern.ticks(), perStep = pattern.ticksPerStep();
         BitSet ticks = notes(key);
         int offset = offset(key, ticks);
@@ -375,7 +268,7 @@ class DrumMode implements Mode {
     /** Up copies the pattern, down pastes it, left and right change scene. With shift, up and down change track. */
     @Override
     public boolean arrow(int cc, boolean shift) {
-        closeFader();
+        volume.close();
         switch (cc) {
             case Surface.UP -> { if (shift) model.moveTrack(-1); else copy(); }
             case Surface.DOWN -> { if (shift) model.moveTrack(1); else paste(); }
@@ -427,7 +320,7 @@ class DrumMode implements Mode {
     /** With shift, a step length gives the loop as many steps as the view shows, and the seventh arrow stops the track. */
     @Override
     public void shiftSide(int row) {
-        closeFader();
+        volume.close();
         if (row == 6) model.track.stop();
         else if (row < pattern.choices) pattern.fitLoop();
         else side(row);
@@ -436,7 +329,7 @@ class DrumMode implements Mode {
     /** Six step lengths, then the next eight items; the last arrow launches the clip. */
     @Override
     public void side(int row) {
-        closeFader();
+        volume.close();
         if (row < pattern.choices) convertOldOffsets();
         if (row < pattern.choices) pattern.setLength(row);
         else if (row == 6) selected = firstItem = firstItem + Model.SIZE < items().size() ? firstItem + Model.SIZE : 0;
@@ -449,7 +342,8 @@ class DrumMode implements Mode {
         clamp(items);
         boolean hasClip = pattern.exists();
         pattern.look();
-        if (target() != null) renderFader(surface, items); else renderItems(surface, items, hasClip);
+        if (volume.isOpen()) volume.render(surface, items.subList(firstItem, Math.min(items.size(), firstItem + Model.SIZE)));
+        else renderItems(surface, items, hasClip);
 
         surface.button(Surface.UP, model.hasContent(model.scene()) ? copied == model.scene() ? Led.GREEN : Led.WHITE : Led.OFF);
         surface.button(Surface.DOWN, canPaste() ? Led.GREEN : Led.OFF);
@@ -498,7 +392,8 @@ class DrumMode implements Mode {
         return Model.hasNote(clip(), length + DrumGrid.tick(step, offset, length, perStep), key);
     }
 
-    private Led color(int key, double brightness) {
+    @Override
+    public Led color(int key, double brightness) {
         if (!model.padExists(key)) return Led.of(1, 0.6, 0, brightness);
         ColorValue color = model.pad(key).color();
         return Led.of(color.red(), color.green(), color.blue(), brightness);

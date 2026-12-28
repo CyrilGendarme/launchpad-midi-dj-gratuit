@@ -59,6 +59,7 @@ public class Tests {
         tests.put("samples play and sequence", t -> t.samples());
         tests.put("step length stretches the pattern", t -> t.stretch());
         tests.put("patterns of 48 steps lose no note", t -> t.oldSamples());
+        tests.put("volume of a sample and of one of its steps", t -> t.sampleVolume());
         tests.put("samples track is created", t -> t.createSamples());
         tests.put("keys shift one track", t -> t.keys());
         tests.put("keys add the device when missing", t -> t.keysInsert());
@@ -942,6 +943,53 @@ public class Tests {
         lit(Surface.sideIndex(5), Led.YELLOW);
         side(0);
         called(SAMPLE_CLIP + ".getLoopLength.set(1.0)");
+    }
+
+    private void sampleVolume() {
+        samplesMode();
+        for (int key : new int[] {36, 40}) bitwig.set(PADS + "[" + key + "].exists", true);
+        String volume = PADS + "[40].volume.value";
+        pad(0, 4); // picks sample 5
+        lit(Surface.padIndex(0, 4), Led.WHITE);
+        pad(4, 0);
+        pad(4, 1);
+        bitwig.calls.clear();
+        pad(0, 4); // again: heard, and its volume
+        called(T + ".playNote[40, 100]");
+        lit(Surface.padIndex(1, 0), Led.pulse(Led.P_WHITE)); // four per row on the left
+        pad(0, 7);
+        require(Math.abs((Double) bitwig.values.get(volume) - 0.7937) < 0.0001, "0 dB");
+        lit(Surface.padIndex(0, 7), Led.GREEN);
+        same(1L, bitwig.calls.stream().filter(c -> c.contains("playNote")).count());
+        pad(0, 0); // leaves, and plays nothing
+        same(1L, bitwig.calls.stream().filter(c -> c.contains("playNote")).count());
+        lit(Surface.padIndex(0, 4), Led.WHITE);
+        same(List.of(0.0, 0.25), times(40));
+        bitwig.calls.clear();
+        hold(4, 1);
+        bitwig.run(500);
+        release(4, 1);
+        same(List.of(0.0, 0.25), times(40));
+        lit(Surface.padIndex(0, 1), Led.pulse(Led.P_WHITE));
+        pad(7, 5); // level 9
+        require(Math.abs(bitwig.notes.get(40).get(0.25).velocity() - 36 / 127.) < 1e-9, "velocity 36");
+        require(Math.abs(bitwig.notes.get(40).get(0.0).velocity() - 100 / 127.) < 1e-9, "the other step is untouched");
+        lit(Surface.padIndex(7, 5), Led.YELLOW);
+        notCalled("volume");
+        pad(7, 0); // leaves, and adds nothing
+        same(List.of(0.0, 0.25), times(40));
+        pad(4, 1); // short: deleted on release
+        same(List.of(0.0), times(40));
+        hold(7, 7); // an empty step: added, then its volume
+        bitwig.run(500);
+        release(7, 7);
+        same(List.of(0.0, 7.75), times(40));
+        lit(Surface.padIndex(7, 3), Led.pulse(Led.P_WHITE));
+        press(Surface.USER); // left by the mode button too
+        lit(Surface.padIndex(0, 4), Led.WHITE);
+        pad(2, 0); // an empty pad, twice: no fader
+        pad(2, 0);
+        lit(Surface.padIndex(2, 0), Led.WHITE);
     }
 
     private void oldSamples() {

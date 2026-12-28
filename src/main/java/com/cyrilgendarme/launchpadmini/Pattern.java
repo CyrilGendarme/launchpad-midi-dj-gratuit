@@ -11,11 +11,10 @@ import java.util.function.IntUnaryOperator;
  * steps times the length of a step. The clip is read in "ticks", at least two per step.
  */
 class Pattern {
-    static final int MAX_TICKS_PER_STEP = 8;
     private final Model model;
     final PinnableCursorClip clip;
     final int steps, choices;
-    /** True to keep a tick at 1/32 note (1/8 beat) in long steps, so that the drum offsets keep their length. */
+    /** True for the ticks of {@link DrumGrid}, so that the drum offsets keep their length; false for two per step. */
     private final boolean fineTicks;
     private double stepSize = -1;
     /** Length just asked for, until Bitwig reports the new loop. */
@@ -47,7 +46,7 @@ class Pattern {
     int ticksPerStep() { return ticksPerStep(length()); }
 
     private int ticksPerStep(int length) {
-        return fineTicks ? Math.max(2, (int) Math.round(StepLengths.BEATS[length] / 0.125)) : 2;
+        return fineTicks ? DrumGrid.ticksPerStep(StepLengths.BEATS[length]) : 2;
     }
 
     /** Ticks in the loop. */

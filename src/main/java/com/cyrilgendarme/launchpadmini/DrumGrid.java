@@ -4,22 +4,32 @@ import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.List;
 
-/**
- * Arithmetic of the drum offsets, in ticks: 1/32 of a note, or half a step when steps are shorter than 1/16
- * of a note.
- */
+/** Arithmetic of the drum offsets, in ticks: the smallest offset, or half a step when steps are too short for it. */
 public final class DrumGrid {
-    /** From the top offset row to the bottom one: -1/16, -1/32, 0, +1/32, +1/16. */
+    /**
+     * The offsets of the pads are this fraction of a bar, and twice as much: 128 gives 1/128 and 1/64. For 1/64
+     * and 1/32, write 64 here. Nothing else to change (the tests expect 128).
+     */
+    public static final int SMALLEST_OFFSET = 128;
+    public static final double TICK_BEATS = 4.0 / SMALLEST_OFFSET;
+    /** In ticks, from the top offset row to the bottom one. */
     public static final int[] OFFSETS = {-2, -1, 0, 1, 2};
-    public static final String[] OFFSET_NAMES = {"-1/16", "-1/32", "0", "+1/32", "+1/16"};
+    public static final String[] OFFSET_NAMES = {"-1/" + SMALLEST_OFFSET / 2, "-1/" + SMALLEST_OFFSET, "0",
+            "+1/" + SMALLEST_OFFSET, "+1/" + SMALLEST_OFFSET / 2};
 
     /** A note to move. {@code rewrite}: its place is taken until the others moved, so delete it first and write it again last. */
     public record Move(int from, int to, boolean rewrite) {}
 
-    /** The same offsets when steps are shorter than 1/16 of a note. */
+    /** The same offsets when steps are too short for them. */
     public static final String[] SHORT_NAMES = {"-1 step", "-1/2 step", "0", "+1/2 step", "+1 step"};
 
     private DrumGrid() {}
+
+    /** Ticks in a step of this length: at least two. */
+    public static int ticksPerStep(double stepBeats) { return Math.max(2, (int) Math.round(stepBeats / TICK_BEATS)); }
+
+    /** True if a tick is shorter than the smallest offset. */
+    public static boolean isShort(double stepBeats) { return stepBeats < 2 * TICK_BEATS - 1e-9; }
 
     /** Tick at which a step sounds. Steps shifted before the start wrap to the end of the loop. */
     public static int tick(int step, int offset, int length, int perStep) {

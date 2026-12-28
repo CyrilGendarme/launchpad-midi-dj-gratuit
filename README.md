@@ -71,14 +71,17 @@ first. If you then move to another instrument with the arrows, the columns are t
 | Row | Action |
 |---|---|
 | 1 | Mute or unmute the item in this clip only (green: on, red: muted) |
-| 2 to 6 | Offset of the item: -1/16, -1/32, 0, +1/32, +1/16 (note values) |
+| 2 to 6 | Offset of the item: -1/64, -1/128, 0, +1/128, +1/64 of a bar (about 30 and 15 ms at 126 BPM) |
 | 7 and 8 | 16 steps of the selected item |
 
 - One press on an offset pad selects the item and sets its offset. To select it without moving it, press its lit
   pad, which is the offset it already has.
 - The offset moves every note of the item. A note pushed before the start goes to the end of the loop.
 - Pressing a step in an empty slot creates a clip.
-- With steps shorter than 1/4 beat (1/16 note), the offsets are one step and half a step.
+- With steps of 1/32 beat, the offsets are one step and half a step.
+- A drum offset by 1/16 or 1/32 with an earlier version keeps that offset. Its outer pad pulses white: press it to select
+  the drum, and again to bring it to 1/64.
+- For other offsets, change `SMALLEST_OFFSET` in `DrumGrid.java` and build.
 
 | Arrow column | Action |
 |---|---|
@@ -149,7 +152,7 @@ with a Drum Machine have no key, so they are left alone.
   are replaced.
 - Holding **Session** opens the Launchpad's own setup menu. That comes from the device.
 - Offsets and step lengths are saved in the Bitwig project, by track name and scene. After a rename, notes stay
-  as they are, but an offset of 1/16 is then shown as plain steps.
+  as they are, but a larger offset from an earlier version is then shown as 0.
 - Undo in Bitwig works on everything the Launchpad writes.
 - Limits: 64 tracks, 256 scenes. Only notes on MIDI channel 1 are shown.
 

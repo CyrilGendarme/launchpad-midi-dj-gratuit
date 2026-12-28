@@ -66,9 +66,34 @@ class DrumMode implements Mode {
         return ticks;
     }
 
-    private String memoryKey(int key) { return model.clipKey() + "|" + key; }
+    private String memoryKey(int key) { return model.clipKey() + "|" + DrumGrid.SMALLEST_OFFSET + "|" + key; }
 
-    private int offset(int key, BitSet ticks) { return DrumGrid.offset(model.memory.get(memoryKey(key)), ticks, pattern.ticksPerStep()); }
+    private int offset(int key, BitSet ticks) { return DrumGrid.offset(savedOffset(key), ticks, pattern.ticksPerStep()); }
+
+    /**
+     * Saved offset in ticks. The first versions counted in 1/32 of a note, up to 1/16, and saved without the
+     * fraction: those drums keep their offset, even the one that no pad has any more.
+     */
+    private Integer savedOffset(int key) {
+        Integer saved = model.memory.get(memoryKey(key));
+        if (saved != null) return saved;
+        Integer old = model.memory.get(model.clipKey() + "|" + key);
+        if (old == null) return null;
+        double oldTick = Math.min(0.125, pattern.stepBeats() / 2), tick = pattern.stepBeats() / pattern.ticksPerStep();
+        return (int) Math.round(old * oldTick / tick);
+    }
+
+    /** Saves the old offsets in ticks: what they stand for depends on the step length, about to change. */
+    private void convertOldOffsets() {
+        for (int key = 0; key < Model.KEYS; key++) {
+            if (model.memory.get(memoryKey(key)) == null && savedOffset(key) != null) model.memory.put(memoryKey(key), savedOffset(key));
+        }
+    }
+
+    /** True if the offset is larger than those of the pads; the outer pad on its side then stands for it. */
+    private static boolean isBeyond(int offset) { return Math.abs(offset) > 2; }
+
+    private static int rowOf(int offset) { return Math.max(-2, Math.min(2, offset)) + 2; }
 
     private boolean isMuted(int key, BitSet ticks) {
         if (ticks.isEmpty()) return mutedEmpty.contains(memoryKey(key));
@@ -118,8 +143,10 @@ class DrumMode implements Mode {
             toggleMute(key);
         } else {
             // The lit pad is the current offset: pressing it selects the item and moves nothing
+            int offset = offset(key, notes(key));
+            boolean selects = selected != firstItem + col && isBeyond(offset) && rowOf(offset) == row - 1;
             selected = firstItem + col;
-            boolean moves = pattern.exists() && DrumGrid.OFFSETS[row - 1] != offset(key, notes(key));
+            boolean moves = pattern.exists() && DrumGrid.OFFSETS[row - 1] != offset && !selects;
             if (moves) pattern.edit(() -> setOffset(key, row - 1));
             else model.say(name(key));
         }
@@ -168,7 +195,7 @@ class DrumMode implements Mode {
         }
         rewrites.forEach(Runnable::run);
         model.memory.put(memoryKey(key), target);
-        model.say(name(key) + ": offset " + (pattern.stepBeats() < 0.25 ? DrumGrid.SHORT_NAMES : DrumGrid.OFFSET_NAMES)[row]);
+        model.say(name(key) + ": offset " + (DrumGrid.isShort(pattern.stepBeats()) ? DrumGrid.SHORT_NAMES : DrumGrid.OFFSET_NAMES)[row]);
     }
 
     /** Up copies the pattern, down pastes it, left and right change scene. With shift, up and down change track. */
@@ -231,6 +258,7 @@ class DrumMode implements Mode {
     /** Six step lengths, then the next eight items; the last arrow launches the clip. */
     @Override
     public void side(int row) {
+        if (row < pattern.choices) convertOldOffsets();
         if (row < pattern.choices) pattern.setLength(row, key -> offset(key, notes(key)));
         else if (row == 6) selected = firstItem = firstItem + Model.SIZE < items().size() ? firstItem + Model.SIZE : 0;
         else launch();
@@ -250,8 +278,8 @@ class DrumMode implements Mode {
             surface.pad(0, col, isMuted(key, ticks) ? Led.RED : ticks.isEmpty() ? Led.DIM_GREEN : Led.GREEN);
             int offset = offset(key, ticks);
             for (int row = 0; row < DrumGrid.OFFSETS.length; row++) {
-                boolean current = DrumGrid.OFFSETS[row] == offset;
-                surface.pad(row + 1, col, current ? color(key, isSelected ? 1 : 0.3) : isSelected ? Led.GREY : Led.OFF);
+                boolean current = row == rowOf(offset);
+                surface.pad(row + 1, col, current && isBeyond(offset) ? Led.pulse(Led.P_WHITE) : current ? color(key, isSelected ? 1 : 0.3) : isSelected ? Led.GREY : Led.OFF);
             }
         }
         Integer key = item(items, selected - firstItem);

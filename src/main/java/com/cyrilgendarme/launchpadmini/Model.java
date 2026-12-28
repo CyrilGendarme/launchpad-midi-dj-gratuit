@@ -1,0 +1,232 @@
+package com.cyrilgendarme.launchpadmini;
+
+import com.bitwig.extension.controller.api.*;
+import java.util.UUID;
+
+/** The parts of Bitwig that the modes share: the 8x8 window, the selected track and its selected clip. */
+class Model {
+    static final UUID DRUM_MACHINE = UUID.fromString("8ea97e45-0255-40fd-bc7e-94419741e9d1");
+    static final UUID NOTE_TRANSPOSE = UUID.fromString("0815cd9e-3a31-4429-a268-dabd952a3b68");
+    static final UUID PITCH_SHIFTER = UUID.fromString("384fe469-6023-4f69-9560-e0c2eec2da49");
+    static final int SIZE = 8, SCENES = 256, TRACKS = 64, KEYS = 128;
+    static final String AUTO = "Follow the screen", TRACK_ROWS = "Tracks are rows", TRACK_COLUMNS = "Tracks are columns";
+
+    final ControllerHost host;
+    final Application application;
+    final Transport transport;
+    /** The 8 tracks and 8 scenes on the Launchpad. */
+    final TrackBank window;
+    /** Every track, to find one by name or select one. */
+    final TrackBank all;
+    final CursorTrack track;
+    final ClipLauncherSlotBank slots;
+    final PinnableCursorDevice drums;
+    final DrumPadBank drumPads;
+    /** The selected clip on a grid of 1/32 notes, for the drum mode. */
+    final PinnableCursorClip drumClip;
+    /** The selected clip on a grid of the chosen step length, for the user mode. */
+    final PinnableCursorClip sampleClip;
+    final Memory memory;
+    private final SettableEnumValue orientation;
+    private int scene;
+    private boolean tracksAreRows = true;
+
+    Model(ControllerHost host) {
+        this.host = host;
+        application = host.createApplication();
+        application.panelLayout().markInterested();
+        transport = host.createTransport();
+        transport.isPlaying().markInterested();
+
+        orientation = host.getPreferences().getEnumSetting("Session grid and arrows", "Display",
+                new String[] {AUTO, TRACK_ROWS, TRACK_COLUMNS}, AUTO);
+        orientation.markInterested();
+
+        SettableStringValue store = host.getDocumentState().getStringSetting("Offsets and step lengths", "Launchpad Mini DJ", Memory.MAX_CHARS, "");
+        ((Setting) store).hide();
+        memory = new Memory(store);
+
+        track = host.createCursorTrack("LAUNCHPAD_MINI_DJ", "Launchpad Mini DJ", 0, SCENES, true);
+        track.exists().markInterested();
+        track.name().markInterested();
+        track.position().markInterested();
+        track.trackType().markInterested();
+        track.hasNext().markInterested();
+        track.hasPrevious().markInterested();
+        slots = track.clipLauncherSlotBank();
+        slots.addIsSelectedObserver((index, selected) -> { if (selected) followScene(index); });
+        slots.addHasContentObserver((index, content) -> host.requestFlush());
+        slots.addPlaybackStateObserver((index, state, queued) -> host.requestFlush());
+        for (int i = 0; i < SCENES; i++) {
+            slot(slots, i).hasContent().markInterested();
+            slot(slots, i).isPlaying().markInterested();
+        }
+
+        window = host.createTrackBank(SIZE, 0, SIZE, true);
+        window.followCursorTrack(track);
+        window.sceneBank().scrollPosition().markInterested();
+        window.sceneBank().itemCount().markInterested();
+        window.sceneBank().setIndication(true);
+
+        all = host.createTrackBank(TRACKS, 0, 0, true);
+        all.itemCount().markInterested();
+        for (int i = 0; i < TRACKS; i++) {
+            Track t = track(all, i);
+            t.exists().markInterested();
+            t.name().markInterested();
+            t.trackType().markInterested();
+        }
+
+        drums = track.createCursorDevice("LAUNCHPAD_MINI_DJ_DRUMS", "Launchpad drums", 0, CursorDeviceFollowMode.FIRST_INSTRUMENT);
+        drums.exists().markInterested();
+        drums.hasDrumPads().markInterested();
+        drumPads = drums.createDrumPadBank(KEYS);
+        drumPads.scrollPosition().markInterested();
+        for (int i = 0; i < KEYS; i++) {
+            DrumPad pad = pad(drumPads, i);
+            pad.exists().markInterested();
+            pad.name().markInterested();
+            pad.color().markInterested();
+        }
+
+        drumClip = clip("LAUNCHPAD_MINI_DJ_DRUM_CLIP", DrumGrid.TICKS_PER_BAR * DrumGrid.MAX_BARS);
+        drumClip.setStepSize(DrumGrid.TICK_BEATS);
+        sampleClip = clip("LAUNCHPAD_MINI_DJ_SAMPLE_CLIP", StepLengths.STEPS);
+    }
+
+    private PinnableCursorClip clip(String id, int width) {
+        PinnableCursorClip clip = track.createLauncherCursorClip(id, id, width, KEYS);
+        clip.exists().markInterested();
+        clip.getLoopLength().markInterested();
+        clip.playingStep().markInterested();
+        clip.clipLauncherSlot().sceneIndex().markInterested();
+        clip.addNoteStepObserver(step -> host.requestFlush());
+        clip.scrollToKey(0);
+        clip.scrollToStep(0);
+        return clip;
+    }
+
+    // Direction of the screen
+
+    /** True when the launcher shows one track per row (Arrange view), false for one per column (Mix view). */
+    boolean tracksAreRows() {
+        String choice = orientation.get();
+        if (TRACK_ROWS.equals(choice)) return true;
+        if (TRACK_COLUMNS.equals(choice)) return false;
+        // The Edit view shows no launcher: it keeps the direction of the view before it
+        String layout = application.panelLayout().get();
+        if (Application.PANEL_LAYOUT_MIX.equals(layout)) tracksAreRows = false;
+        if (Application.PANEL_LAYOUT_ARRANGE.equals(layout)) tracksAreRows = true;
+        return tracksAreRows;
+    }
+
+    // Selected track and scene
+
+    int scene() { return scene; }
+
+    private void followScene(int index) {
+        scene = index;
+        window.sceneBank().scrollIntoView(index);
+        host.requestFlush();
+    }
+
+    boolean canMoveTrack(int by) { return by < 0 ? track.hasPrevious().get() : track.hasNext().get(); }
+
+    boolean canMoveScene(int by) { return by < 0 ? scene > 0 : scene < lastScene(); }
+
+    private int lastScene() { return Math.min(SCENES, window.sceneBank().itemCount().get()) - 1; }
+
+    void moveTrack(int by) {
+        for (int i = 0; i < Math.abs(by); i++) {
+            if (by < 0) track.selectPrevious(); else track.selectNext();
+        }
+        // Once Bitwig is on the new track, select its slot in the same scene
+        int target = scene;
+        host.scheduleTask(() -> select(target), 60);
+    }
+
+    void moveScene(int by) { select(Math.max(0, Math.min(lastScene(), scene + by))); }
+
+    void select(int index) {
+        if (index < 0) return;
+        followScene(index);
+        slots.select(index);
+    }
+
+    void selectTrack(int position) {
+        if (position >= 0 && position < TRACKS) track(all, position).selectInEditor();
+    }
+
+    /** Position of the track with this name, or -1. */
+    int findTrack(String name) {
+        for (int i = 0; i < TRACKS; i++) {
+            Track t = track(all, i);
+            if (t.exists().get() && name.equalsIgnoreCase(t.name().get().trim())) return i;
+        }
+        return -1;
+    }
+
+    // Selected clip
+
+    boolean hasClip(PinnableCursorClip clip) {
+        // The clip cursor stays on the previous clip when an empty slot is selected
+        return slot(slots, scene).hasContent().get() && clip.exists().get()
+                && clip.clipLauncherSlot().sceneIndex().get() == scene;
+    }
+
+    /** Runs the action on the selected clip, creating the clip first when the slot is empty. */
+    void withClip(PinnableCursorClip clip, int beats, Runnable action) {
+        if (hasClip(clip)) {
+            action.run();
+            return;
+        }
+        String type = track.trackType().get();
+        if (!"Instrument".equals(type) && !"Hybrid".equals(type)) {
+            say("Select an instrument track first");
+            return;
+        }
+        if (!slot(slots, scene).hasContent().get()) slots.createEmptyClip(scene, beats);
+        slots.select(scene);
+        whenReady(() -> hasClip(clip), action, 20);
+    }
+
+    /** Waits for Bitwig, which carries out requests a moment later. */
+    void whenReady(java.util.function.BooleanSupplier ready, Runnable action, int tries) {
+        host.scheduleTask(() -> {
+            if (ready.getAsBoolean()) action.run();
+            else if (tries > 0) whenReady(ready, action, tries - 1);
+            else say("Bitwig did not answer in time, press again");
+        }, 50);
+    }
+
+    /** Name of the selected clip in the project's memory. */
+    String clipKey() { return track.name().get() + "|" + scene; }
+
+    static boolean hasNote(Clip clip, int x, int key) { return "NoteOn".equals(clip.getStep(0, x, key).state().toString()); }
+
+    void togglePlay() {
+        if (!slot(slots, scene).hasContent().get()) return;
+        if (slot(slots, scene).isPlaying().get()) track.stop(); else slots.launch(scene);
+    }
+
+    // Drum pads
+
+    /** Key of the pad at this place of the bank. */
+    int key(int index) { return drumPads.scrollPosition().get() + index; }
+
+    boolean padExists(int key) {
+        int index = key - drumPads.scrollPosition().get();
+        return index >= 0 && index < KEYS && pad(drumPads, index).exists().get();
+    }
+
+    DrumPad pad(int key) { return pad(drumPads, Math.max(0, Math.min(KEYS - 1, key - drumPads.scrollPosition().get()))); }
+
+    // The API inside bitwig.jar has lost its generic types, hence the casts
+
+    static Track track(TrackBank bank, int index) { return (Track) bank.getItemAt(index); }
+    static ClipLauncherSlot slot(ClipLauncherSlotBank bank, int index) { return (ClipLauncherSlot) bank.getItemAt(index); }
+    static Scene scene(TrackBank bank, int index) { return (Scene) bank.sceneBank().getItemAt(index); }
+    static DrumPad pad(DrumPadBank bank, int index) { return (DrumPad) bank.getItemAt(index); }
+
+    void say(String text) { host.showPopupNotification(text); }
+}

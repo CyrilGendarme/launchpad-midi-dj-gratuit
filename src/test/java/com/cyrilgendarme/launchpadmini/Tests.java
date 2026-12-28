@@ -1,0 +1,468 @@
+package com.cyrilgendarme.launchpadmini;
+
+import static com.cyrilgendarme.launchpadmini.FakeBitwig.require;
+
+import com.bitwig.extension.callback.ClipLauncherSlotBankPlaybackStateChangedCallback;
+import com.bitwig.extension.callback.IndexedBooleanValueChangedCallback;
+import com.bitwig.extension.callback.ShortMidiDataReceivedCallback;
+import java.util.*;
+
+/** Plays the Launchpad against a stand-in for Bitwig. Run with ./build.sh test (no test library needed). */
+public class Tests {
+    private static final String T = "host.LAUNCHPAD_MINI_DJ", SLOTS = T + ".clipLauncherSlotBank";
+    private static final String DRUM_CLIP = T + ".LAUNCHPAD_MINI_DJ_DRUM_CLIP", SAMPLE_CLIP = T + ".LAUNCHPAD_MINI_DJ_SAMPLE_CLIP";
+    private static final String WINDOW = "host.bank8", ALL = "host.bank64";
+    private static final String PADS = T + ".createCursorDevice.createDrumPadBank";
+    private static final String LAYOUT = "host.createApplication.panelLayout";
+
+    private FakeBitwig bitwig;
+    private LaunchpadMiniExtension extension;
+    /** What the Launchpad shows, rebuilt from the messages it received. */
+    private final Map<Integer, String> lights = new HashMap<>();
+    private int read;
+
+    interface Test { void run(Tests t) throws Exception; }
+
+    public static void main(String[] args) {
+        Map<String, Test> tests = new LinkedHashMap<>();
+        tests.put("shifting notes never collides", t -> t.shift());
+        tests.put("offsets are found again", t -> t.offsets());
+        tests.put("volume steps", t -> t.volumes());
+        tests.put("programmer mode in and out", t -> t.programmerMode());
+        tests.put("arrows follow the Arrange view", t -> t.arrowsArrange());
+        tests.put("arrows follow the Mix view", t -> t.arrowsMix());
+        tests.put("session pads launch as on screen", t -> t.session());
+        tests.put("drum steps", t -> t.drumSteps());
+        tests.put("drum offset", t -> t.drumOffset());
+        tests.put("drum offset with all steps filled", t -> t.drumOffsetFull());
+        tests.put("drum mute", t -> t.drumMute());
+        tests.put("drum step in an empty slot creates the clip", t -> t.drumNewClip());
+        tests.put("a stale clip is never written", t -> t.staleClip());
+        tests.put("samples play and sequence", t -> t.samples());
+        tests.put("step length stretches the pattern", t -> t.stretch());
+        tests.put("samples track is created", t -> t.createSamples());
+        tests.put("keys shift one track", t -> t.keys());
+        tests.put("keys add the device when missing", t -> t.keysInsert());
+        tests.put("volume rows", t -> t.volumeRow());
+        int failed = 0;
+        for (var test : tests.entrySet()) {
+            try {
+                Tests t = new Tests();
+                test.getValue().run(t);
+                System.out.println("ok      " + test.getKey());
+            } catch (Throwable e) {
+                failed++;
+                System.out.println("FAILED  " + test.getKey());
+                e.printStackTrace(System.out);
+            }
+        }
+        System.out.println((tests.size() - failed) + " of " + tests.size() + " passed");
+        if (failed > 0) System.exit(1);
+    }
+
+    // Set up
+
+    private void start() {
+        bitwig = new FakeBitwig();
+        bitwig.set(LAYOUT, "ARRANGE");
+        bitwig.set("host.getPreferences.getEnumSetting", Model.AUTO);
+        bitwig.set(T + ".exists", true);
+        bitwig.set(T + ".name", "Beat");
+        bitwig.set(T + ".trackType", "Instrument");
+        bitwig.set(T + ".hasNext", true);
+        bitwig.set(WINDOW + ".sceneBank.itemCount", 12);
+        for (int t = 0; t < 8; t++) {
+            String track = WINDOW + "[" + t + "]";
+            bitwig.set(track + ".exists", true);
+            bitwig.set(track + ".position", t);
+            bitwig.set(track + ".name", "Track " + t);
+            bitwig.set(track + ".trackType", "Instrument");
+            for (int s = 0; s < 8; s++) bitwig.set(track + ".clipLauncherSlotBank[" + s + "].exists", true);
+            bitwig.set(WINDOW + ".sceneBank[" + t + "].exists", true);
+        }
+        extension = new LaunchpadMiniDefinition().createInstance(bitwig.host);
+        extension.init();
+        extension.flush();
+    }
+
+    private void drumMachine() {
+        bitwig.set(T + ".createCursorDevice.hasDrumPads", true);
+        for (int key : new int[] {36, 38, 42}) {
+            bitwig.set(PADS + "[" + key + "].exists", true);
+            bitwig.set(PADS + "[" + key + "].name", "Pad " + key);
+        }
+    }
+
+    private void clip(String path, double beats) {
+        bitwig.set(SLOTS + "[0].hasContent", true);
+        bitwig.set(path + ".exists", true);
+        bitwig.set(path + ".getLoopLength", beats);
+        bitwig.set(path + ".playingStep", -1);
+    }
+
+    private void midi(int status, int number, int value) {
+        ((ShortMidiDataReceivedCallback) bitwig.midi).midiReceived(status, number, value);
+        extension.flush();
+    }
+
+    private void press(int cc) { midi(0xB0, cc, 127); midi(0xB0, cc, 0); }
+    private void pad(int row, int col) { int n = Surface.padIndex(row, col); midi(0x90, n, 127); midi(0x90, n, 0); }
+    private void side(int row) { press(Surface.sideIndex(row)); }
+    private void shifted(Runnable action) { midi(0xB0, 19, 127); action.run(); midi(0xB0, 19, 0); }
+
+    private String light(int index) {
+        extension.flush();
+        for (; read < bitwig.sysex.size(); read++) {
+            String[] bytes = bitwig.sysex.get(read).split(" ");
+            require(bytes[0].equals("F0") && bytes[bytes.length - 1].equals("F7"), "bad sysex " + bitwig.sysex.get(read));
+            if (!bytes[6].equals("03")) continue;
+            for (int i = 7; i < bytes.length - 1;) {
+                int size = switch (bytes[i]) { case "03" -> 5; case "01" -> 4; default -> 3; };
+                lights.put(Integer.parseInt(bytes[i + 1], 16), String.join(" ", Arrays.copyOfRange(bytes, i, i + size)));
+                i += size;
+            }
+        }
+        return lights.getOrDefault(index, "none");
+    }
+
+    private void lit(int index, Led led) {
+        String shown = light(index);
+        require(shown.equals(led.sysex(index).trim()), "light " + index + " is " + shown + ", expected " + led.sysex(index));
+    }
+
+    private void called(String call) { require(bitwig.calls.contains(call), "no call " + call + " in " + bitwig.calls); }
+    private void notCalled(String part) { require(bitwig.calls.stream().noneMatch(c -> c.contains(part)), "unexpected " + part + " in " + bitwig.calls); }
+
+    private Set<Integer> notes(String clip, int key) {
+        Set<Integer> steps = new TreeSet<>();
+        bitwig.clips.getOrDefault(clip, new TreeMap<>()).keySet().forEach(at -> { if (at.get(1) == key) steps.add(at.get(0)); });
+        return steps;
+    }
+
+    private static void same(Object expected, Object actual) { require(expected.equals(actual), "expected " + expected + ", got " + actual); }
+
+    // Arithmetic
+
+    private void shift() {
+        Random random = new Random(1);
+        for (int run = 0; run < 5000; run++) {
+            int length = 32 * (1 + random.nextInt(4)), delta = random.nextInt(9) - 4;
+            BitSet ticks = new BitSet();
+            boolean odd = random.nextBoolean();
+            for (int t = odd ? 1 : 0; t < length; t += 2) if (run % 50 == 0 || random.nextInt(3) == 0) ticks.set(t);
+            BitSet now = (BitSet) ticks.clone(), late = new BitSet(), expected = new BitSet();
+            ticks.stream().forEach(t -> expected.set(Math.floorMod(t + delta, length)));
+            for (DrumGrid.Move move : DrumGrid.shift(ticks, delta, length)) {
+                require(now.get(move.from()), "moves a missing note");
+                now.clear(move.from());
+                if (move.rewrite()) late.set(move.to());
+                else { require(!now.get(move.to()), "collision"); now.set(move.to()); }
+            }
+            require(!now.intersects(late), "collision at the end");
+            now.or(late);
+            same(expected, now);
+        }
+    }
+
+    private void offsets() {
+        BitSet even = new BitSet(), odd = new BitSet();
+        even.set(4); even.set(8); odd.set(3); odd.set(9);
+        same(0, DrumGrid.offset(null, new BitSet()));
+        same(-2, DrumGrid.offset(-2, even));
+        same(0, DrumGrid.offset(1, even));
+        same(1, DrumGrid.offset(null, odd));
+        same(-1, DrumGrid.offset(-1, odd));
+        same(1, DrumGrid.offset(2, odd));
+        for (int offset : DrumGrid.OFFSETS) for (int s = 0; s < 16; s++) same(s, DrumGrid.step(DrumGrid.tick(s, offset, 32), offset, 32));
+    }
+
+    private void volumes() {
+        require(Math.abs(VolumeSteps.value(6) - 0.7937) < 0.0001, "0 dB");
+        require(Math.abs(VolumeSteps.value(7) - 1) < 0.01, "+6 dB");
+        for (int i = 0; i < 8; i++) same(i, VolumeSteps.closest(VolumeSteps.value(i)));
+        same(6, VolumeSteps.closest(0.78));
+    }
+
+    // Modes
+
+    private void programmerMode() {
+        start();
+        same("F0 00 20 29 02 0D 0E 01 F7", bitwig.sysex.get(0));
+        lit(Surface.SESSION, Led.GREEN);
+        extension.exit();
+        same("F0 00 20 29 02 0D 0E 00 F7", bitwig.sysex.get(bitwig.sysex.size() - 1));
+    }
+
+    private void arrowsArrange() {
+        start();
+        press(Surface.DOWN);
+        called(T + ".selectNext[]");
+        bitwig.calls.clear();
+        press(Surface.RIGHT);
+        called(SLOTS + ".select[1]");
+        notCalled("selectNext");
+        lit(Surface.UP, Led.OFF);
+        lit(Surface.LEFT, Led.WHITE);
+        shifted(() -> press(Surface.RIGHT));
+        called(SLOTS + ".select[9]");
+        shifted(() -> press(Surface.RIGHT));
+        called(SLOTS + ".select[11]");
+        notCalled(".stop[]");
+    }
+
+    private void arrowsMix() {
+        start();
+        bitwig.set(LAYOUT, "MIX");
+        press(Surface.RIGHT);
+        called(T + ".selectNext[]");
+        bitwig.calls.clear();
+        press(Surface.DOWN);
+        called(SLOTS + ".select[1]");
+        notCalled("selectNext");
+        bitwig.set(LAYOUT, "EDIT");
+        bitwig.calls.clear();
+        press(Surface.RIGHT);
+        called(T + ".selectNext[]");
+    }
+
+    private void session() {
+        start();
+        bitwig.set(WINDOW + "[2].clipLauncherSlotBank[5].hasContent", true);
+        pad(2, 5);
+        called(WINDOW + "[2].clipLauncherSlotBank[5].launch[]");
+        side(3);
+        called(WINDOW + "[3].stop[]");
+        side(7);
+        called(WINDOW + "[7].stop[]");
+        shifted(() -> pad(0, 4));
+        called(WINDOW + ".sceneBank[4].launch[]");
+        bitwig.set(LAYOUT, "MIX");
+        bitwig.calls.clear();
+        pad(5, 2);
+        called(WINDOW + "[2].clipLauncherSlotBank[5].launch[]");
+        side(3);
+        called(WINDOW + ".sceneBank[3].launch[]");
+    }
+
+    private void drums() {
+        start();
+        drumMachine();
+        clip(DRUM_CLIP, 4.0);
+        press(Surface.DRUMS);
+    }
+
+    private void drumSteps() {
+        drums();
+        pad(6, 0);
+        pad(7, 1);
+        same(Set.of(0, 18), notes(DRUM_CLIP, 36));
+        pad(6, 0);
+        same(Set.of(18), notes(DRUM_CLIP, 36));
+        pad(3, 1); // selects the second item, 38
+        pad(6, 2);
+        same(Set.of(4), notes(DRUM_CLIP, 38));
+        lit(Surface.padIndex(0, 3), Led.OFF); // only three items
+        lit(Surface.padIndex(0, 1), Led.GREEN);
+        bitwig.set(DRUM_CLIP + ".playingStep", 4);
+        lit(Surface.padIndex(6, 2), Led.WHITE);
+    }
+
+    private void drumOffset() {
+        drums();
+        pad(6, 0);
+        pad(6, 4);
+        pad(4, 0); // +1/32
+        same(Set.of(1, 9), notes(DRUM_CLIP, 36));
+        pad(1, 0); // -1/16: the first step wraps to the end of the bar
+        same(Set.of(6, 30), notes(DRUM_CLIP, 36));
+        pad(6, 1);
+        same(Set.of(0, 6, 30), notes(DRUM_CLIP, 36));
+        pad(6, 0);
+        same(Set.of(0, 6), notes(DRUM_CLIP, 36));
+        pad(3, 0);
+        same(Set.of(2, 8), notes(DRUM_CLIP, 36));
+        pad(1, 1); // another column: selects only
+        same(Set.of(), notes(DRUM_CLIP, 38));
+        require(String.valueOf(bitwig.values.get("host.getDocumentState.getStringSetting")).contains("Beat|0|36=0"), "offset saved in the project");
+    }
+
+    private void drumOffsetFull() {
+        drums();
+        for (int s = 0; s < 16; s++) pad(6 + s / 8, s % 8);
+        pad(5, 0); // +1/16
+        same(16, notes(DRUM_CLIP, 36).size());
+        pad(2, 0); // -1/32
+        same(16, notes(DRUM_CLIP, 36).size());
+        require(notes(DRUM_CLIP, 36).stream().allMatch(t -> t % 2 == 1), "all between the steps");
+    }
+
+    private void drumMute() {
+        drums();
+        pad(6, 0);
+        pad(0, 0);
+        lit(Surface.padIndex(0, 0), Led.RED);
+        require(bitwig.clips.get(DRUM_CLIP).get(List.of(0, 36)).muted(), "note muted");
+        pad(6, 3); // a new note of a muted item is muted too
+        bitwig.run(1000);
+        require(bitwig.clips.get(DRUM_CLIP).get(List.of(6, 36)).muted(), "new note muted");
+        pad(0, 0);
+        require(bitwig.clips.get(DRUM_CLIP).values().stream().noneMatch(FakeBitwig.Note::muted), "all unmuted");
+        pad(0, 2); // no note yet
+        lit(Surface.padIndex(0, 2), Led.RED);
+    }
+
+    private void drumNewClip() {
+        start();
+        drumMachine();
+        bitwig.reaction = call -> { if (call.equals(SLOTS + ".createEmptyClip[0, 4]")) clip(DRUM_CLIP, 4.0); };
+        press(Surface.DRUMS);
+        pad(6, 1);
+        bitwig.run(2000);
+        same(Set.of(2), notes(DRUM_CLIP, 36));
+        bitwig.reaction = call -> {};
+        shifted(() -> side(1));
+        called(DRUM_CLIP + ".getLoopLength.set(8.0)");
+        side(1);
+        pad(6, 0);
+        same(Set.of(2, 32), notes(DRUM_CLIP, 36));
+    }
+
+    private void staleClip() {
+        drums();
+        // Bitwig still reports the clip of scene 1 after scene 3, empty, was selected
+        ((IndexedBooleanValueChangedCallback) bitwig.observers.get(SLOTS + ".addIsSelectedObserver")).valueChanged(2, true);
+        pad(6, 0);
+        bitwig.run(3000);
+        same(Set.of(), notes(DRUM_CLIP, 36));
+        called(SLOTS + ".createEmptyClip[2, 4]");
+    }
+
+    private void samplesMode() {
+        start();
+        bitwig.set(T + ".name", "Samples");
+        bitwig.set(ALL + "[5].exists", true);
+        bitwig.set(ALL + "[5].name", "Samples");
+        clip(SAMPLE_CLIP, 12.0);
+        press(Surface.USER);
+        called(ALL + "[5].selectInEditor[]");
+    }
+
+    private void samples() {
+        samplesMode();
+        pad(1, 1);
+        called(T + ".playNote[45, 100]");
+        pad(2, 0);
+        pad(7, 7);
+        same(Set.of(0, 47), notes(SAMPLE_CLIP, 45));
+        pad(7, 7);
+        same(Set.of(0), notes(SAMPLE_CLIP, 45));
+        called(SAMPLE_CLIP + ".setStepSize[0.25]");
+        shifted(() -> pad(3, 7)); // 16 steps
+        called(SAMPLE_CLIP + ".getLoopLength.set(4.0)");
+        lit(Surface.padIndex(4, 0), Led.OFF);
+        lit(Surface.sideIndex(3), Led.YELLOW);
+    }
+
+    private void stretch() {
+        samplesMode();
+        pad(0, 0);
+        pad(2, 3);
+        pad(0, 1);
+        pad(3, 0);
+        side(5); // 1 beat per step
+        called(SAMPLE_CLIP + ".setStepSize[1.0]");
+        called(SAMPLE_CLIP + ".getLoopLength.set(48.0)");
+        same(Set.of(3), notes(SAMPLE_CLIP, 36));
+        same(Set.of(8), notes(SAMPLE_CLIP, 37));
+        same(1.0, bitwig.clips.get(SAMPLE_CLIP).get(List.of(3, 36)).duration());
+        lit(Surface.sideIndex(5), Led.YELLOW);
+        side(0);
+        called(SAMPLE_CLIP + ".getLoopLength.set(1.5)");
+    }
+
+    private void createSamples() {
+        start();
+        bitwig.set(ALL + "[0].exists", true);
+        bitwig.set(ALL + "[0].trackType", "Instrument");
+        bitwig.reaction = call -> {
+            if (call.contains("createInstrumentTrack")) {
+                bitwig.set(ALL + "[1].exists", true);
+                bitwig.set(ALL + "[1].trackType", "Instrument");
+            }
+        };
+        press(Surface.USER);
+        notCalled("createInstrumentTrack");
+        pad(0, 0);
+        pad(0, 0);
+        bitwig.run(2000);
+        same(1L, bitwig.calls.stream().filter(c -> c.contains("createInstrumentTrack")).count());
+        called(ALL + "[1].name.set(Samples)");
+        called(ALL + "[1].startOfDeviceChainInsertionPoint.insertBitwigDevice[" + Model.DRUM_MACHINE + "]");
+    }
+
+    private String shifter(int track, String parameter) {
+        return bitwig.values.keySet().stream().filter(k -> k.startsWith(WINDOW + "[" + track + "].devices") && k.contains(parameter)).findFirst().orElse("none");
+    }
+
+    /** Makes every device cursor of the track report a device (or only the first one, the note transposer). */
+    private void device(int track, int which) {
+        bitwig.set(WINDOW + "[" + track + "].devices" + (track * 3 + which) + "[0].exists", true);
+    }
+
+    private void keys() {
+        start();
+        device(1, 0);
+        press(Surface.KEYS);
+        pad(1, 2);
+        pad(1, 2);
+        String parameter = shifter(1, "COARSE");
+        same(2.0, ((Number) bitwig.values.get(parameter)).doubleValue());
+        pad(1, 1);
+        same(1.0, ((Number) bitwig.values.get(parameter)).doubleValue());
+        lit(Surface.padIndex(1, 3), Led.DIM_ORANGE);
+        lit(Surface.padIndex(1, 4), Led.OFF);
+        lit(Surface.padIndex(1, 0), Led.WHITE);
+        for (int i = 0; i < 20; i++) pad(1, 1);
+        same(-12.0, ((Number) bitwig.values.get(parameter)).doubleValue());
+        pad(1, 0);
+        same(0.0, ((Number) bitwig.values.get(parameter)).doubleValue());
+        same("none", shifter(2, "COARSE"));
+        device(3, 2); // a drum machine: no key to shift
+        bitwig.calls.clear();
+        pad(3, 2);
+        notCalled("insertBitwigDevice");
+    }
+
+    private void keysInsert() {
+        start();
+        press(Surface.KEYS);
+        bitwig.reaction = call -> { if (call.contains("insertBitwigDevice")) { device(0, 0); device(4, 1); } };
+        pad(0, 1);
+        bitwig.run(2000);
+        called(WINDOW + "[0].startOfDeviceChainInsertionPoint.insertBitwigDevice[" + Model.NOTE_TRANSPOSE + "]");
+        same(-1.0, ((Number) bitwig.values.get(shifter(0, "COARSE"))).doubleValue());
+        bitwig.set(WINDOW + "[4].trackType", "Audio");
+        bitwig.values.remove(WINDOW + "[4].devices13[0].exists");
+        pad(4, 2);
+        bitwig.run(2000);
+        called(WINDOW + "[4].endOfDeviceChainInsertionPoint.insertBitwigDevice[" + Model.PITCH_SHIFTER + "]");
+        same(1.0, ((Number) bitwig.values.get(shifter(4, "PITCH"))).doubleValue());
+    }
+
+    private void volumeRow() {
+        start();
+        press(Surface.KEYS);
+        side(2);
+        pad(2, 6);
+        String volume = WINDOW + "[2].volume.value";
+        require(Math.abs((Double) bitwig.values.get(volume) - 0.7937) < 0.0001, "0 dB");
+        bitwig.set(volume, 0.70); // between -6 dB (0.63) and 0 dB (0.79): closest is -6
+        lit(Surface.padIndex(2, 5), Led.GREEN);
+        lit(Surface.padIndex(2, 6), Led.OFF);
+        side(7);
+        lit(Surface.sideIndex(7), Led.GREEN);
+        side(2);
+        lit(Surface.sideIndex(2), Led.GREY);
+        notCalled("insertBitwigDevice");
+    }
+}

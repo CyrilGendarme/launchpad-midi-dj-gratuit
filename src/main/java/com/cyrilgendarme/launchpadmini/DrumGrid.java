@@ -12,8 +12,7 @@ public final class DrumGrid {
      */
     public static final int SMALLEST_OFFSET = 128;
     public static final double TICK_BEATS = 4.0 / SMALLEST_OFFSET;
-    /** In ticks, from the top offset row to the bottom one. */
-    public static final int[] OFFSETS = {-2, -1, 0, 1, 2};
+    /** Names of the offsets from -2 ticks to 2. */
     public static final String[] OFFSET_NAMES = {"-1/" + SMALLEST_OFFSET / 2, "-1/" + SMALLEST_OFFSET, "0",
             "+1/" + SMALLEST_OFFSET, "+1/" + SMALLEST_OFFSET / 2};
 

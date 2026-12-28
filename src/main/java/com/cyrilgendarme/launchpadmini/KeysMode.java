@@ -59,7 +59,13 @@ class KeysMode implements Mode {
     }
 
     @Override
-    public void enter() { volumeView = false; }
+    public void again() {
+        volumeView = !volumeView;
+        model.say(volumeView ? "Keys: volume" : "Keys: key");
+    }
+
+    @Override
+    public Led color() { return volumeView ? Led.GREEN : Led.BLUE; }
 
     @Override
     public void pad(int row, int col) {

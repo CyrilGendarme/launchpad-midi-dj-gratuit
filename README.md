@@ -64,6 +64,17 @@ Pressing **Drums** goes to your drum track:
 2. Otherwise it selects the first track with one. The "Samples" track of the User mode does not count.
 3. If there is none, it adds a "Drums" track with a minimal house kit.
 
+**Drums again** switches between two views. The Drums button shows which one, and the mode reopens in the view you
+left:
+
+| | First view (orange) | Second view (pink) |
+|---|---|---|
+| Row 1 | Mute | Mute |
+| Offset | Rows 2 to 6: -1/64, -1/128, 0, +1/128, +1/64 | Rows 2 to 4: -1/128, 0, +1/128 |
+| Steps | Rows 7 and 8: 16 steps | Rows 5 to 8: 32 steps |
+
+If another track is selected, Drums goes back to the drum track first.
+
 **Shift + Drums** adds another track with this kit, for example "Drums 2". The tracks you have are left alone.
 
 | Column | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
@@ -77,19 +88,17 @@ closed hat does not cut the open hat: set that in the Drum Machine if you want i
 The mode edits the selected clip of the selected track. Each column is one item of its Drum Machine, lowest pad
 first. If you then move to another instrument with the arrows, the columns are the keys from C1 up.
 
-| Row | Action |
-|---|---|
-| 1 | Mute or unmute the item in this clip only (green: on, red: muted), and select it |
-| 2 to 6 | Offset of the item: -1/64, -1/128, 0, +1/128, +1/64 of a bar (about 30 and 15 ms at 126 BPM) |
-| 7 and 8 | 16 steps of the selected item |
+- **Mute** acts on the item in this clip only (green: on, red: muted), and selects it.
+- **Offset** moves the item by a fraction of a bar: 1/64 and 1/128 are about 30 and 15 ms at 126 BPM.
+- **Steps** are those of the selected item.
 
 - One press on an offset pad selects the item and sets its offset. To select it without moving it, press its lit
   pad, which is the offset it already has.
 - The offset moves every note of the item. A note pushed before the start goes to the end of the loop.
 - Pressing a step in an empty slot creates a clip.
 - With steps of 1/32 beat, the offsets are one step and half a step.
-- A drum offset by 1/16 or 1/32 with an earlier version keeps that offset. Its outer pad pulses white: press it to select
-  the drum, and again to bring it to 1/64.
+- A drum can have an offset that has no pad: 1/64 in the second view, or 1/16 and 1/32 set with an earlier version. It
+  keeps it, and its outer pad pulses white: press it to select the drum, and again to give it the offset of the pad.
 - For other offsets, change `SMALLEST_OFFSET` in `DrumGrid.java` and build.
 
 | Arrow column | Action |
@@ -97,6 +106,7 @@ first. If you then move to another instrument with the arrows, the columns are t
 | 1 to 6 | Length of a step: 1/32, 1/16, 1/8, 1/4, 1/2 or 1 **beat** |
 | 7 | Next 8 items, then back to the first |
 | 8 | Launch the clip of the current scene. Pressed again, it starts over |
+| Shift + 1 to 6 | Give the loop as many steps as the view shows, 16 or 32 |
 | Shift + 7 | Stop the drum track |
 
 In this mode the four top arrows are different, in every Bitwig view:
@@ -129,15 +139,23 @@ folder set in the controller's settings, or leaves the pads empty for you to dro
 
 ### Steps and loop
 
-In Drums and User, every step pad is always a step. The loop is the number of steps times the length of a step:
+In User, every step pad is always a step. The loop is the number of steps times the length of a step:
 
 | Step (beats) | 1/32 | 1/16 | 1/8 | 1/4 | 1/2 | 1 | 2 |
 |---|---|---|---|---|---|---|---|
 | Drums, 16 steps | 1/2 beat | 1 beat | 2 beats | 1 bar | 2 bars | 4 bars | |
+| Drums, 32 steps | 1 beat | 2 beats | 1 bar | 2 bars | 4 bars | 8 bars | |
 | User, 32 steps | 1 beat | 2 beats | 1 bar | 2 bars | 4 bars | 8 bars | 16 bars |
 
+- A drum pattern has 16 or 32 steps. A new one has as many as the view shows. Switching views never changes it:
+  - The first view shows the first 16 steps of a pattern of 32, and does not shorten it.
+  - The second view shows a pattern of 16 with its last two rows dark. Pressing a step there makes the loop 32
+    steps long; the second half is empty but for that step.
+  - **Shift + a step length** makes the loop 16 steps in the first view, 32 in the second. Notes after a loop of 16
+    stay in the clip, silent. The second view shows them dim, and pressing one makes the loop 32 steps again.
 - Pressing Drums, User or a step length also opens the clip in Bitwig's **drum/hybrid editor**. An open panel stays
   open. Without a clip in the slot, nothing opens.
+- Pressing Drums again, to switch views, does not open the editor.
 - Changing the step length keeps the notes on their steps, so the pattern plays faster or slower.
 - If a clip has notes between the steps or after the loop, its notes stay at their time and only the loop
   changes. No note is deleted. Notes after the loop are not played until the loop is long enough again.
@@ -150,7 +168,10 @@ In Drums and User, every step pad is always a step. The loop is the number of st
 Each row is one of the 8 tracks shown in Session. The arrow of the selected track is lit white, or green in the
 volume view.
 
-**Key view**, shown when you press Keys:
+**Keys again** switches between the two views. The Keys button is blue for the key view and green for the volume
+view, and the mode reopens in the view you left.
+
+**Key view:**
 
 - **Column 1:** back to the original key.
 - **Columns 2 and 3:** one semitone down or up per press, up to 12. Hold to keep going.
@@ -164,7 +185,7 @@ volume view.
   play.
 - **Columns 5 to 8:** its volume in 32 steps of about 1 dB, from -30 dB at the bottom of column 5 to 0 dB at the top
   of column 8. The volume fills each column from the bottom, up to the closest step.
-- **Arrow column:** the green arrow goes back to the key view, and so does the Keys button. Another arrow moves to
+- **Arrow column:** the green arrow goes back to the key view. Another arrow moves to
   its track.
 
 Selecting a track on the grid also selects the clip that it plays. The four top arrows move through tracks and

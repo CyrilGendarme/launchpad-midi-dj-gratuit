@@ -17,6 +17,7 @@ public record Led(int type, int a, int b, int c) {
     public static final Led DIM_BLUE = rgb(0, 4, 18);
     public static final Led PURPLE = rgb(90, 0, 127);
     public static final Led DIM_PURPLE = rgb(12, 0, 18);
+    public static final Led PINK = rgb(127, 0, 50);
     public static final Led YELLOW = rgb(127, 100, 0);
 
     /** Numbers of the Launchpad's own palette. */

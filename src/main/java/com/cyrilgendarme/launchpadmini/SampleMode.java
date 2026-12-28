@@ -24,7 +24,7 @@ class SampleMode implements Mode {
 
     SampleMode(Model model) {
         this.model = model;
-        pattern = new Pattern(model, model.sampleClip, STEPS, StepLengths.BEATS.length, false, OLD_STEPS);
+        pattern = new Pattern(model, model.sampleClip, new int[] {STEPS}, StepLengths.BEATS.length, false, OLD_STEPS, key -> 0);
         folder = model.host.getPreferences().getStringSetting("Samples folder (first 32 files, optional)", "User mode", 300, "");
         folder.markInterested();
     }
@@ -36,6 +36,9 @@ class SampleMode implements Mode {
         else model.say("Press a sample pad to create the \"" + TRACK + "\" track");
         model.showEditorWhen(this::ready, model.sampleClip);
     }
+
+    @Override
+    public Led color() { return Led.PURPLE; }
 
     private boolean ready() { return model.track.exists().get() && TRACK.equalsIgnoreCase(model.track.name().get().trim()); }
 
@@ -68,7 +71,7 @@ class SampleMode implements Mode {
     @Override
     public void side(int row) {
         if (!ready()) return;
-        if (row < pattern.choices) pattern.setLength(row, key -> 0);
+        if (row < pattern.choices) pattern.setLength(row);
         else model.togglePlay();
     }
 

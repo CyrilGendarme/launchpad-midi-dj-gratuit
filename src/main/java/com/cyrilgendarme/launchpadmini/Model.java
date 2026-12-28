@@ -111,7 +111,7 @@ class Model {
             pad.color().markInterested();
         }
 
-        drumClip = clip("LAUNCHPAD_MINI_DJ_DRUM_CLIP", DrumMode.STEPS * DrumGrid.ticksPerStep(1));
+        drumClip = clip("LAUNCHPAD_MINI_DJ_DRUM_CLIP", DrumMode.MAX_STEPS * DrumGrid.ticksPerStep(1));
         sampleClip = clip("LAUNCHPAD_MINI_DJ_SAMPLE_CLIP", SampleMode.STEPS * 2);
         wholeClip = clip("LAUNCHPAD_MINI_DJ_WHOLE_CLIP", WHOLE_STEPS);
         wholeClip.setStepSize(WHOLE_STEP);

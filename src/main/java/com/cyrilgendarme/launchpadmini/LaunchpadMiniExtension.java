@@ -41,10 +41,10 @@ public class LaunchpadMiniExtension extends ControllerExtension {
     public void flush() {
         surface.clear();
         renderArrows();
-        surface.button(Surface.SESSION, mode == session ? Led.GREEN : Led.GREY);
-        surface.button(Surface.DRUMS, mode == drums ? Led.ORANGE : Led.GREY);
-        surface.button(Surface.KEYS, mode == keys ? Led.BLUE : Led.GREY);
-        surface.button(Surface.USER, mode == user ? Led.PURPLE : Led.GREY);
+        surface.button(Surface.SESSION, mode == session ? mode.color() : Led.GREY);
+        surface.button(Surface.DRUMS, mode == drums ? mode.color() : Led.GREY);
+        surface.button(Surface.KEYS, mode == keys ? mode.color() : Led.GREY);
+        surface.button(Surface.USER, mode == user ? mode.color() : Led.GREY);
         surface.button(Surface.LOGO, Led.GREY);
         mode.render(surface);
         if (shift) surface.button(SHIFT, Led.WHITE);
@@ -92,9 +92,10 @@ public class LaunchpadMiniExtension extends ControllerExtension {
     }
 
     private void open(Mode next) {
+        boolean again = mode == next;
         mode = next;
-        model.cancelEditor();
-        if (shift) mode.shiftEnter(); else mode.enter();
+        if (!again) model.cancelEditor();
+        if (shift) mode.shiftEnter(); else if (again) mode.again(); else mode.enter();
     }
 
     // Arrows: the selection moves the way the arrow points on screen, unless the mode uses them

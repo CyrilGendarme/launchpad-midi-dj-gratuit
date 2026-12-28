@@ -30,6 +30,9 @@ class SessionMode implements Mode {
         }
     }
 
+    @Override
+    public Led color() { return Led.GREEN; }
+
     private Track track(int row, int col) { return Model.track(model.window, model.tracksAreRows() ? row : col); }
 
     private int sceneOf(int row, int col) { return model.tracksAreRows() ? col : row; }

@@ -438,6 +438,7 @@ public class Tests {
         same(List.of(0.03125, 1.03125), times(36));
         side(5); // 1 beat per step: the offset keeps its length
         called(DRUM_CLIP + ".getLoopLength.set(16.0)");
+        called(DRUM_CLIP + ".showInEditor[]");
         same(List.of(0.03125, 4.03125), times(36));
         lit(Surface.sideIndex(5), Led.YELLOW);
         bitwig.run(300);
@@ -591,6 +592,7 @@ public class Tests {
         press(Surface.SESSION);
         press(Surface.DRUMS);
         pad(3, 1);
+        notCalled("showInEditor");
         notCalled("getLoopLength.set");
         pad(6, 0); // a first step makes the loop fit the 16 steps
         called(DRUM_CLIP + ".getLoopLength.set(4.0)");
@@ -627,6 +629,7 @@ public class Tests {
         pad(3, 0);
         side(5); // 1 beat per step
         called(SAMPLE_CLIP + ".getLoopLength.set(48.0)");
+        called(SAMPLE_CLIP + ".showInEditor[]");
         same(List.of(3.0), times(36));
         same(List.of(8.0), times(37));
         same(1.0, bitwig.notes.get(36).get(3.0).duration());

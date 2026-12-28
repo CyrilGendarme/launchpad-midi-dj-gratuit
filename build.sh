@@ -35,9 +35,13 @@ for action in "$@"; do
     install)
       target="${BITWIG_EXTENSIONS:-$HOME/Bitwig Studio/Extensions}"
       [ -d "$HOME/Documents/Bitwig Studio/Extensions" ] && target="$HOME/Documents/Bitwig Studio/Extensions"
-      # Replaced in one go: Bitwig may still be reading classes from the current file
+      # Two steps while Bitwig runs. A new file first: the running controller still reads classes from the old
+      # one, and crashes if that one is overwritten. Then the same bytes again in place: Bitwig restarts the
+      # controller when a file is written, not when it is replaced.
       cp build/LaunchpadMiniDJ.bwextension "$target/.LaunchpadMiniDJ.new"
       mv "$target/.LaunchpadMiniDJ.new" "$target/LaunchpadMiniDJ.bwextension"
+      sleep 6 # Bitwig has to notice the new file first
+      cat build/LaunchpadMiniDJ.bwextension > "$target/LaunchpadMiniDJ.bwextension"
       echo "Installed in $target"
       ;;
     *) echo "Unknown action: $action" >&2; exit 1 ;;

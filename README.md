@@ -127,6 +127,7 @@ In Drums and User, every step pad is always a step. The loop is the number of st
 | Drums, 16 steps | 1/2 beat | 1 beat | 2 beats | 1 bar | 2 bars | 4 bars | |
 | User, 48 steps | 1.5 beats | 3 beats | 6 beats | 3 bars | 6 bars | 12 bars | 24 bars |
 
+- Pressing a step length also opens the clip in Bitwig's editor panel. An open panel stays open.
 - Changing the step length keeps the notes on their steps, so the pattern plays faster or slower.
 - If a clip has notes between the steps or after the loop, its notes stay at their time and only the loop
   changes. No note is deleted. Notes after the loop are not played until the loop is long enough again.

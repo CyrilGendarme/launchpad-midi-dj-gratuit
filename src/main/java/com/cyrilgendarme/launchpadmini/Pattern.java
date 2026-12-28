@@ -95,7 +95,7 @@ class Pattern {
     }
 
     /**
-     * Changes the length of a step. The notes stay on their steps, so the pattern plays faster or slower.
+     * Changes the length of a step, and shows the clip in the editor. The notes stay on their steps, so the pattern plays faster or slower.
      * When some notes are not on a step, or lie after the loop, every note stays at its time instead: moving
      * them could put two notes on the same place, and lose one.
      *
@@ -104,6 +104,8 @@ class Pattern {
     void setLength(int to, IntUnaryOperator offsetOf) {
         if (to >= choices || busy) return;
         edit(() -> {
+            // Opens the clip in Bitwig's editor panel; an open panel stays open
+            clip.showInEditor();
             int from = length();
             if (from != to) {
                 // Bitwig reports the new state a moment later: until then, another change would read the old one

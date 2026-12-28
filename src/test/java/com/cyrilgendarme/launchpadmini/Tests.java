@@ -35,6 +35,7 @@ public class Tests {
         tests.put("drum steps", t -> t.drumSteps());
         tests.put("drum offset", t -> t.drumOffset());
         tests.put("drum offset with all steps filled", t -> t.drumOffsetFull());
+        tests.put("one press sets the offset of another drum", t -> t.drumOffsetOnePress());
         tests.put("drum mute", t -> t.drumMute());
         tests.put("drum step in an empty slot creates the clip", t -> t.drumNewClip());
         tests.put("a stale clip is never written", t -> t.staleClip());
@@ -304,9 +305,28 @@ public class Tests {
         same(Set.of(0, 6), notes(DRUM_CLIP, 36));
         pad(3, 0);
         same(Set.of(2, 8), notes(DRUM_CLIP, 36));
-        pad(1, 1); // another column: selects only
-        same(Set.of(), notes(DRUM_CLIP, 38));
         require(String.valueOf(bitwig.values.get("host.getDocumentState.getStringSetting")).contains("Beat|0|36=0"), "offset saved in the project");
+    }
+
+    private void drumOffsetOnePress() {
+        drums();
+        pad(6, 1);
+        pad(3, 1); // 38, by its lit pad
+        pad(6, 2);
+        pad(3, 0); // back to 36
+        bitwig.calls.clear();
+        pad(4, 1); // 38 again: one press moves it by +1/32 and selects it
+        same(Set.of(5), notes(DRUM_CLIP, 38));
+        same(Set.of(2), notes(DRUM_CLIP, 36));
+        pad(3, 0);
+        bitwig.calls.clear();
+        pad(4, 1); // now its lit pad: selects, moves nothing
+        notCalled("Step[");
+        notCalled("getLoopLength.set");
+        same(Set.of(5), notes(DRUM_CLIP, 38));
+        pad(6, 0); // the steps are those of 38
+        same(Set.of(1, 5), notes(DRUM_CLIP, 38));
+        same(Set.of(2), notes(DRUM_CLIP, 36));
     }
 
     private void drumOffsetFull() {

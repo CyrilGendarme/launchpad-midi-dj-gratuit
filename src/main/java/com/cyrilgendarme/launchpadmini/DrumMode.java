@@ -112,12 +112,12 @@ class DrumMode implements Mode {
         if (key == null) return;
         if (row == 0) {
             toggleMute(key);
-        } else if (selected != firstItem + col) {
-            // The first press only selects, so that looking at an item never moves it
+        } else {
+            // The lit pad is the current offset: pressing it selects the item and moves nothing
             selected = firstItem + col;
-            model.say(name(key));
-        } else if (pattern.exists()) {
-            setOffset(key, row - 1);
+            boolean moves = pattern.exists() && DrumGrid.OFFSETS[row - 1] != offset(key, notes(key));
+            if (moves) pattern.edit(() -> setOffset(key, row - 1));
+            else model.say(name(key));
         }
     }
 

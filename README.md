@@ -74,7 +74,8 @@ first. If you then move to another instrument with the arrows, the columns are t
 | 2 to 6 | Offset of the item: -1/16, -1/32, 0, +1/32, +1/16 (note values) |
 | 7 and 8 | 16 steps of the selected item |
 
-- The first press on an offset pad of another column only **selects** that item. The next press changes its offset.
+- One press on an offset pad selects the item and sets its offset. To select it without moving it, press its lit
+  pad, which is the offset it already has.
 - The offset moves every note of the item. A note pushed before the start goes to the end of the loop.
 - Pressing a step in an empty slot creates a clip.
 - With steps shorter than 1/4 beat (1/16 note), the offsets are one step and half a step.

@@ -36,20 +36,12 @@ class KeysMode implements Mode {
             track.color().markInterested();
             notes[i] = shifter(track, Model.NOTE_TRANSPOSE, "COARSE");
             audio[i] = shifter(track, Model.PITCH_SHIFTER, "PITCH");
-            drums[i] = device(track, Model.DRUM_MACHINE);
+            drums[i] = model.device(track, Model.DRUM_MACHINE);
         }
     }
 
-    private Device device(Track track, java.util.UUID id) {
-        DeviceBank bank = track.createDeviceBank(1);
-        bank.setDeviceMatcher(model.host.createBitwigDeviceMatcher(id));
-        Device device = (Device) bank.getItemAt(0);
-        device.exists().markInterested();
-        return device;
-    }
-
     private Shifter shifter(Track track, java.util.UUID id, String parameter) {
-        Device device = device(track, id);
+        Device device = model.device(track, id);
         Parameter semitones = device.createSpecificBitwigDevice(id).createParameter(parameter);
         semitones.value().markInterested();
         return new Shifter(device, semitones);

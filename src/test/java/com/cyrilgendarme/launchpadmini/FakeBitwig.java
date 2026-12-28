@@ -22,6 +22,8 @@ class FakeBitwig {
     final Map<String, TreeMap<List<Integer>, Note>> clips = new HashMap<>();
     /** Called with each logged call, to react as Bitwig would. */
     java.util.function.Consumer<String> reaction = call -> {};
+    /** Path of the device search by "track/device id". */
+    final Map<String, String> matched = new HashMap<>();
     long now, order;
     Object midi;
 
@@ -72,6 +74,10 @@ class FakeBitwig {
                     log(path + "." + name + "(" + args[0] + ")");
                     return null;
                 }
+                case "setDeviceMatcher" -> {
+                    matched.put(path.substring(0, path.lastIndexOf(".devices")) + "/" + args[0].toString().replaceAll(".*matcher:", ""), path);
+                    return null;
+                }
                 default -> { }
             }
             if (name.startsWith("add") && name.endsWith("Observer")) { observers.put(path + "." + name, args[0]); return null; }
@@ -81,7 +87,7 @@ class FakeBitwig {
                 case "getItemAt" -> path + "[" + args[0] + "]";
                 case "createCursorTrack", "createLauncherCursorClip" -> args.length > 2 ? path + "." + args[0] : path + "." + name;
                 case "createTrackBank" -> path + ".bank" + args[0];
-                case "createBitwigDeviceMatcher" -> path + ".matcher";
+                case "createBitwigDeviceMatcher" -> path + ".matcher:" + args[0];
                 case "createDeviceBank" -> path + ".devices" + order++;
                 case "createParameter" -> path + "." + args[0];
                 default -> path + "." + name;

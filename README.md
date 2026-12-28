@@ -58,8 +58,15 @@ The grid is laid out like the launcher on screen.
 
 ### Drums: drum sequencer
 
-It edits the selected clip of the selected track. Each column is one item of its Drum Machine, lowest pad
-first. With another instrument, the columns are the keys from C1 up.
+Pressing **Drums** goes to your drum track:
+
+1. If the selected track has a Drum Machine, it stays there.
+2. Otherwise it selects the first track with one. The "Samples" track of the User mode does not count.
+3. If there is none, it adds a "Drums" track: a Drum Machine with Bitwig's v9 kick, rimshot, snare, clap,
+   closed hat, tom, open hat and crash.
+
+The mode edits the selected clip of the selected track. Each column is one item of its Drum Machine, lowest pad
+first. If you then move to another instrument with the arrows, the columns are the keys from C1 up.
 
 | Row | Action |
 |---|---|

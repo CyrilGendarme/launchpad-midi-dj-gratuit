@@ -38,6 +38,8 @@ public class Tests {
         tests.put("drum mute", t -> t.drumMute());
         tests.put("drum step in an empty slot creates the clip", t -> t.drumNewClip());
         tests.put("a stale clip is never written", t -> t.staleClip());
+        tests.put("Drums selects the drum track", t -> t.drumTrackFound());
+        tests.put("Drums adds one track when there is none", t -> t.drumTrackCreated());
         tests.put("samples play and sequence", t -> t.samples());
         tests.put("step length stretches the pattern", t -> t.stretch());
         tests.put("samples track is created", t -> t.createSamples());
@@ -87,10 +89,18 @@ public class Tests {
 
     private void drumMachine() {
         bitwig.set(T + ".createCursorDevice.hasDrumPads", true);
+        machine(T);
         for (int key : new int[] {36, 38, 42}) {
             bitwig.set(PADS + "[" + key + "].exists", true);
             bitwig.set(PADS + "[" + key + "].name", "Pad " + key);
         }
+    }
+
+    /** Puts a Drum Machine on the track. */
+    private void machine(String track) {
+        String path = bitwig.matched.get(track + "/" + Model.DRUM_MACHINE);
+        require(path != null, "no search for a Drum Machine on " + track);
+        bitwig.set(path + "[0].exists", true);
     }
 
     private void clip(String path, double beats) {
@@ -338,6 +348,49 @@ public class Tests {
         called(SLOTS + ".createEmptyClip[2, 4]");
     }
 
+    private void drumTrackFound() {
+        start();
+        for (int i = 0; i < 5; i++) bitwig.set(ALL + "[" + i + "].exists", true);
+        bitwig.set(ALL + "[1].name", "Samples"); // has a Drum Machine too, but is not the drum track
+        machine(ALL + "[1]");
+        machine(ALL + "[3]");
+        machine(ALL + "[4]");
+        press(Surface.DRUMS);
+        called(ALL + "[3].selectInEditor[]");
+        notCalled("createInstrumentTrack");
+        machine(T); // now a drum track is selected: stay on it
+        bitwig.calls.clear();
+        press(Surface.DRUMS);
+        notCalled("selectInEditor");
+        bitwig.set(T + ".name", "Samples");
+        press(Surface.DRUMS);
+        called(ALL + "[3].selectInEditor[]");
+    }
+
+    private void drumTrackCreated() {
+        start();
+        bitwig.reaction = call -> {
+            if (call.contains("createInstrumentTrack")) {
+                bitwig.set(ALL + "[0].exists", true);
+                bitwig.set(ALL + "[0].trackType", "Instrument");
+            }
+            if (call.startsWith(ALL + "[0].start")) {
+                bitwig.set(T + ".name", "Drums");
+                bitwig.set(T + ".createCursorDevice.hasDrumPads", true);
+                machine(ALL + "[0]");
+                machine(T);
+            }
+        };
+        for (int i = 0; i < 4; i++) { press(Surface.DRUMS); bitwig.run(30); }
+        bitwig.run(5000);
+        press(Surface.DRUMS);
+        bitwig.run(5000);
+        same(1L, bitwig.calls.stream().filter(c -> c.contains("createInstrumentTrack")).count());
+        called(ALL + "[0].name.set(Drums)");
+        same(8L, bitwig.calls.stream().filter(c -> c.startsWith(PADS) && c.contains("insertBitwigDevice")).count());
+        called(PADS + "[36].insertionPoint.insertBitwigDevice[32a4c607-039a-4998-be9c-578468f25454]");
+    }
+
     private void samplesMode() {
         start();
         bitwig.set(T + ".name", "Samples");
@@ -405,9 +458,12 @@ public class Tests {
         return bitwig.values.keySet().stream().filter(k -> k.startsWith(WINDOW + "[" + track + "].devices") && k.contains(parameter)).findFirst().orElse("none");
     }
 
-    /** Makes every device cursor of the track report a device (or only the first one, the note transposer). */
-    private void device(int track, int which) {
-        bitwig.set(WINDOW + "[" + track + "].devices" + (track * 3 + which) + "[0].exists", true);
+    /** Puts a device on the track: 0 note transposer, 1 pitch shifter, 2 drum machine. */
+    private void device(int track, int which) { bitwig.set(devicePath(track, which) + "[0].exists", true); }
+
+    private String devicePath(int track, int which) {
+        Object id = List.of(Model.NOTE_TRANSPOSE, Model.PITCH_SHIFTER, Model.DRUM_MACHINE).get(which);
+        return bitwig.matched.get(WINDOW + "[" + track + "]/" + id);
     }
 
     private void keys() {
@@ -461,7 +517,7 @@ public class Tests {
         same(3.0, ((Number) bitwig.values.get(shifter(5, "COARSE"))).doubleValue());
         bitwig.reaction = call -> { if (call.contains("insertBitwigDevice")) device(4, 1); };
         bitwig.set(WINDOW + "[4].trackType", "Audio");
-        bitwig.values.remove(WINDOW + "[4].devices13[0].exists");
+        bitwig.values.remove(devicePath(4, 1) + "[0].exists");
         pad(4, 2);
         bitwig.run(2000);
         called(WINDOW + "[4].endOfDeviceChainInsertionPoint.insertBitwigDevice[" + Model.PITCH_SHIFTER + "]");

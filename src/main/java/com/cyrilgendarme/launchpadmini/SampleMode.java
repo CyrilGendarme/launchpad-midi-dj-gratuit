@@ -17,7 +17,6 @@ class SampleMode implements Mode {
     private final Model model;
     private final SettableStringValue folder;
     private int selected;
-    private boolean creating;
     private double stepSize = -1;
 
     SampleMode(Model model) {
@@ -58,7 +57,7 @@ class SampleMode implements Mode {
         if (!ready()) {
             int position = model.findTrack(TRACK);
             if (position >= 0) model.selectTrack(position);
-            else if (row < SAMPLE_ROWS) createTrack();
+            else if (row < SAMPLE_ROWS) model.createDrumTrack(TRACK, this::loadSamples);
             return;
         }
         if (row < SAMPLE_ROWS) {
@@ -132,46 +131,6 @@ class SampleMode implements Mode {
             }
         }
         model.say("Step: " + StepLengths.NAMES[to] + (to < 6 ? " beat" : " beats"));
-    }
-
-    // Creation of the track
-
-    private void createTrack() {
-        if (creating) return;
-        int tracks = instrumentTracks();
-        if (model.all.itemCount().get() >= Model.TRACKS) {
-            model.say("Too many tracks: create one named \"" + TRACK + "\" with a Drum Machine yourself");
-            return;
-        }
-        creating = true;
-        model.say("Creating the \"" + TRACK + "\" track...");
-        model.application.createInstrumentTrack(-1);
-        model.host.scheduleTask(() -> creating = false, 3000);
-        model.whenReady(() -> instrumentTracks() > tracks, () -> {
-            Track created = Model.track(model.all, lastInstrumentTrack());
-            created.name().set(TRACK);
-            created.selectInEditor();
-            created.startOfDeviceChainInsertionPoint().insertBitwigDevice(Model.DRUM_MACHINE);
-            model.whenReady(() -> ready() && model.drums.hasDrumPads().get(), this::loadSamples, 40);
-        }, 20);
-    }
-
-    private int instrumentTracks() {
-        int count = 0;
-        for (int i = 0; i < Model.TRACKS; i++) if (isInstrument(i)) count++;
-        return count;
-    }
-
-    /** New tracks go after the other ones. */
-    private int lastInstrumentTrack() {
-        int last = 0;
-        for (int i = 0; i < Model.TRACKS; i++) if (isInstrument(i)) last = i;
-        return last;
-    }
-
-    private boolean isInstrument(int position) {
-        Track t = Model.track(model.all, position);
-        return t.exists().get() && "Instrument".equals(t.trackType().get());
     }
 
     private void loadSamples() {

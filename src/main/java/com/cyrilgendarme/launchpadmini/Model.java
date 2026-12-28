@@ -28,6 +28,10 @@ class Model {
     final PinnableCursorClip sampleClip;
     final Memory memory;
     private final SettableEnumValue orientation;
+    /** The Drum Machine of each track of {@link #all}, and of the selected track. */
+    private final Device[] drumMachines = new Device[TRACKS];
+    private final Device selectedDrumMachine;
+    private boolean creating;
     private int scene;
     private boolean tracksAreRows = true;
 
@@ -75,7 +79,9 @@ class Model {
             t.exists().markInterested();
             t.name().markInterested();
             t.trackType().markInterested();
+            drumMachines[i] = device(t, DRUM_MACHINE);
         }
+        selectedDrumMachine = device(track, DRUM_MACHINE);
 
         drums = track.createCursorDevice("LAUNCHPAD_MINI_DJ_DRUMS", "Launchpad drums", 0, CursorDeviceFollowMode.FIRST_INSTRUMENT);
         drums.exists().markInterested();
@@ -154,7 +160,72 @@ class Model {
     }
 
     void selectTrack(int position) {
-        if (position >= 0 && position < TRACKS) track(all, position).selectInEditor();
+        if (position < 0 || position >= TRACKS) return;
+        track(all, position).selectInEditor();
+        // Once Bitwig is on the track, select its slot in the same scene
+        int target = scene;
+        host.scheduleTask(() -> select(target), 60);
+    }
+
+    /** First device of this kind on the track; it may not exist. */
+    Device device(Track track, UUID id) {
+        DeviceBank bank = track.createDeviceBank(1);
+        bank.setDeviceMatcher(host.createBitwigDeviceMatcher(id));
+        Device device = (Device) bank.getItemAt(0);
+        device.exists().markInterested();
+        return device;
+    }
+
+    boolean isDrumTrackSelected(String except) {
+        return track.exists().get() && selectedDrumMachine.exists().get() && !except.equalsIgnoreCase(track.name().get().trim());
+    }
+
+    /** Position of the first track with a Drum Machine, other than the one with this name, or -1. */
+    int findDrumTrack(String except) {
+        for (int i = 0; i < TRACKS; i++) {
+            Track t = track(all, i);
+            if (t.exists().get() && drumMachines[i].exists().get() && !except.equalsIgnoreCase(t.name().get().trim())) return i;
+        }
+        return -1;
+    }
+
+    /** Adds an instrument track with a Drum Machine after the other ones, selects it, then runs the action. One at a time. */
+    void createDrumTrack(String name, Runnable whenCreated) {
+        if (creating) return;
+        if (all.itemCount().get() >= TRACKS) {
+            say("Too many tracks: create one named \"" + name + "\" with a Drum Machine yourself");
+            return;
+        }
+        creating = true;
+        host.scheduleTask(() -> creating = false, 4000);
+        say("Creating the \"" + name + "\" track...");
+        int tracks = instrumentTracks();
+        application.createInstrumentTrack(-1);
+        whenReady(() -> instrumentTracks() > tracks, () -> {
+            int position = lastInstrumentTrack();
+            Track created = track(all, position);
+            created.name().set(name);
+            selectTrack(position);
+            created.startOfDeviceChainInsertionPoint().insertBitwigDevice(DRUM_MACHINE);
+            whenReady(() -> name.equals(track.name().get()) && drums.hasDrumPads().get(), whenCreated, 40);
+        }, 20);
+    }
+
+    private int instrumentTracks() {
+        int count = 0;
+        for (int i = 0; i < TRACKS; i++) if (isInstrument(i)) count++;
+        return count;
+    }
+
+    private int lastInstrumentTrack() {
+        int last = 0;
+        for (int i = 0; i < TRACKS; i++) if (isInstrument(i)) last = i;
+        return last;
+    }
+
+    private boolean isInstrument(int position) {
+        Track t = track(all, position);
+        return t.exists().get() && "Instrument".equals(t.trackType().get());
     }
 
     /** Position of the track with this name, or -1. */

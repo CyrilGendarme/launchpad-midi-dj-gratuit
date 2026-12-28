@@ -5,7 +5,9 @@ import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 
 /**
  * Drum sequencer. Each column is an item of the drum machine: mute on the first row, offset on the next
@@ -13,6 +15,17 @@ import java.util.Set;
  */
 class DrumMode implements Mode {
     private static final int STEP_ROWS = 6, STEPS = 16, VELOCITY = 100, FIRST_KEY = 36;
+    private static final String TRACK = "Drums";
+    /** Bitwig's own drum instruments for a new track, by key: a set of eight, one per column. */
+    private static final Map<Integer, String> KIT = Map.of(
+            36, "32a4c607-039a-4998-be9c-578468f25454",  // v9 Kick
+            37, "f88c7dda-c8cd-456f-8bdf-ac25fa5bfea1",  // v9 Rimshot
+            38, "90600c24-04c5-412e-b978-6d3cef1522da",  // v9 Snare
+            39, "3df67ed2-4d70-4a86-a966-14762e2aeea4",  // v9 Clap
+            42, "5c147bc8-7b62-408b-b057-c4023c4e1adb",  // v9 Hat Closed
+            45, "60f69854-fda1-4538-9ff1-c1553ea25224",  // v9 Tom
+            46, "94fc934e-a4ba-44f1-aaaa-ae30920fab17",  // v9 Hat Open
+            49, "84bd7819-2007-46e0-b930-b4dacff1974a"); // v9 Crash
     private final Model model;
     /** First item shown, selected item: places in the list of items. */
     private int firstItem, selected;
@@ -67,8 +80,21 @@ class DrumMode implements Mode {
         return name.isBlank() ? "Key " + key : name;
     }
 
+    /** Goes to the drum track: the selected one if it has a Drum Machine, else the first that has, else a new one. */
     @Override
-    public void enter() { clamp(items()); }
+    public void enter() {
+        if (!model.isDrumTrackSelected(SampleMode.TRACK)) {
+            int position = model.findDrumTrack(SampleMode.TRACK);
+            if (position >= 0) model.selectTrack(position);
+            else model.createDrumTrack(TRACK, this::loadKit);
+        }
+        clamp(items());
+    }
+
+    private void loadKit() {
+        KIT.forEach((key, id) -> model.pad(key).insertionPoint().insertBitwigDevice(UUID.fromString(id)));
+        model.say("\"" + TRACK + "\" track ready");
+    }
 
     private void clamp(List<Integer> items) {
         if (firstItem >= items.size()) firstItem = 0;

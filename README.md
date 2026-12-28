@@ -107,13 +107,13 @@ See [Steps and loop](#steps-and-loop).
 ### User: sample sequencer
 
 It plays a track named **Samples** that holds a Drum Machine, with one sample per pad from C1. If there is
-no such track, press a sample pad: the extension creates it. It then loads the first 16 audio files of the
+no such track, press a sample pad: the extension creates it. It then loads the first 32 audio files of the
 folder set in the controller's settings, or leaves the pads empty for you to drop samples on.
 
 | Row | Action |
 |---|---|
-| 1 and 2 | Play one of the 16 samples and select it |
-| 3 to 8 | 48 steps of the selected sample |
+| 1 to 4 | Play one of the 32 samples and select it |
+| 5 to 8 | 32 steps of the selected sample |
 
 - **Arrow column 1 to 7:** length of a step, 1/32, 1/16, 1/8, 1/4, 1/2, 1 or 2 **beats**.
 - **Arrow column 8:** plays or stops the pattern.
@@ -125,13 +125,15 @@ In Drums and User, every step pad is always a step. The loop is the number of st
 | Step (beats) | 1/32 | 1/16 | 1/8 | 1/4 | 1/2 | 1 | 2 |
 |---|---|---|---|---|---|---|---|
 | Drums, 16 steps | 1/2 beat | 1 beat | 2 beats | 1 bar | 2 bars | 4 bars | |
-| User, 48 steps | 1.5 beats | 3 beats | 6 beats | 3 bars | 6 bars | 12 bars | 24 bars |
+| User, 32 steps | 1 beat | 2 beats | 1 bar | 2 bars | 4 bars | 8 bars | 16 bars |
 
 - Pressing Drums, User or a step length also opens the clip in Bitwig's **drum/hybrid editor**. An open panel stays
   open. Without a clip in the slot, nothing opens.
 - Changing the step length keeps the notes on their steps, so the pattern plays faster or slower.
 - If a clip has notes between the steps or after the loop, its notes stay at their time and only the loop
   changes. No note is deleted. Notes after the loop are not played until the loop is long enough again.
+- User patterns made with an earlier version had 48 steps. They play in full until you press a step or a step length:
+  the loop then becomes 32 steps. The notes of steps 33 to 48 stay in the clip, after the loop, but are not played.
 - Opening a clip changes nothing. If its loop does not fit any step length, the first step you press sets it.
 
 ### Keys: key and volume

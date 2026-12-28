@@ -51,6 +51,7 @@ public class Tests {
         tests.put("drum copy and paste", t -> t.drumCopy());
         tests.put("samples play and sequence", t -> t.samples());
         tests.put("step length stretches the pattern", t -> t.stretch());
+        tests.put("patterns of 48 steps lose no note", t -> t.oldSamples());
         tests.put("samples track is created", t -> t.createSamples());
         tests.put("keys shift one track", t -> t.keys());
         tests.put("keys add the device when missing", t -> t.keysInsert());
@@ -636,32 +637,34 @@ public class Tests {
         bitwig.set(T + ".name", "Samples");
         bitwig.set(ALL + "[5].exists", true);
         bitwig.set(ALL + "[5].name", "Samples");
-        clip(SAMPLE_CLIP, 12.0);
+        clip(SAMPLE_CLIP, 8.0);
         press(Surface.USER);
         called(ALL + "[5].selectInEditor[]");
     }
 
     private void samples() {
         samplesMode();
+        pad(3, 7);
+        called(T + ".playNote[67, 100]");
         pad(1, 1);
         called(T + ".playNote[45, 100]");
-        pad(2, 0);
+        pad(4, 0);
         pad(7, 7);
-        same(List.of(0.0, 11.75), times(45));
+        same(List.of(0.0, 7.75), times(45));
         pad(7, 7);
         same(Set.of(0), notes(SAMPLE_CLIP, 45));
-        for (int step = 0; step < 48; step++) require(!light(Surface.padIndex(2 + step / 8, step % 8)).endsWith("00 00 00"), "step " + step + " is dark");
+        for (int step = 0; step < 32; step++) require(!light(Surface.padIndex(4 + step / 8, step % 8)).endsWith("00 00 00"), "step " + step + " is dark");
         lit(Surface.sideIndex(3), Led.YELLOW);
     }
 
     private void stretch() {
         samplesMode();
         pad(0, 0);
-        pad(2, 3);
+        pad(4, 3);
         pad(0, 1);
-        pad(3, 0);
+        pad(5, 0);
         side(5); // 1 beat per step
-        called(SAMPLE_CLIP + ".getLoopLength.set(48.0)");
+        called(SAMPLE_CLIP + ".getLoopLength.set(32.0)");
         called(SAMPLE_CLIP + ".showInEditor[]");
         same(List.of(3.0), times(36));
         same(List.of(8.0), times(37));
@@ -669,7 +672,29 @@ public class Tests {
         bitwig.run(300);
         lit(Surface.sideIndex(5), Led.YELLOW);
         side(0);
-        called(SAMPLE_CLIP + ".getLoopLength.set(1.5)");
+        called(SAMPLE_CLIP + ".getLoopLength.set(1.0)");
+    }
+
+    private void oldSamples() {
+        samplesMode();
+        // 48 steps of 1/2 beat, with notes on steps 1, 32, 33 and 48
+        bitwig.set(SAMPLE_CLIP + ".getLoopLength", 24.0);
+        FakeBitwig.Note note = new FakeBitwig.Note(0.5, 0.5, false);
+        bitwig.notes.put(36, new TreeMap<>(Map.of(0.0, note, 15.5, note, 16.0, note, 23.5, note)));
+        bitwig.calls.clear();
+        lit(Surface.sideIndex(4), Led.YELLOW);
+        lit(Surface.padIndex(4, 0), Led.ORANGE);
+        lit(Surface.padIndex(7, 7), Led.ORANGE);
+        pad(0, 0);
+        notCalled("getLoopLength.set"); // looking and playing a sample change nothing
+        pad(4, 1);
+        called(SAMPLE_CLIP + ".getLoopLength.set(16.0)");
+        same(List.of(0.0, 0.5, 15.5, 16.0, 23.5), times(36));
+        bitwig.run(2000);
+        lit(Surface.sideIndex(4), Led.YELLOW);
+        side(5); // longer steps: the notes keep their time, and those after the loop play again
+        same(List.of(0.0, 0.5, 15.5, 16.0, 23.5), times(36));
+        called(SAMPLE_CLIP + ".getLoopLength.set(32.0)");
     }
 
     private void createSamples() {

@@ -40,7 +40,7 @@ class DrumMode implements Mode {
 
     DrumMode(Model model) {
         this.model = model;
-        pattern = new Pattern(model, model.drumClip, STEPS, 6, true);
+        pattern = new Pattern(model, model.drumClip, STEPS, 6, true, 0);
     }
 
     /** Keys of the items: the filled pads of the drum machine, or every key from C1 for another instrument. */

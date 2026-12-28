@@ -16,18 +16,21 @@ class Pattern {
     final int steps, choices;
     /** True for the ticks of {@link DrumGrid}, so that the drum offsets keep their length; false for two per step. */
     private final boolean fineTicks;
+    /** Number of steps that patterns had before, or 0. */
+    private final int oldSteps;
     private double stepSize = -1;
     /** Length just asked for, until Bitwig reports the new loop. */
     private String askedKey;
     private int asked;
     private boolean busy;
 
-    Pattern(Model model, PinnableCursorClip clip, int steps, int choices, boolean fineTicks) {
+    Pattern(Model model, PinnableCursorClip clip, int steps, int choices, boolean fineTicks, int oldSteps) {
         this.model = model;
         this.clip = clip;
         this.steps = steps;
         this.choices = choices;
         this.fineTicks = fineTicks;
+        this.oldSteps = oldSteps;
     }
 
     boolean exists() { return model.hasClip(clip); }
@@ -36,7 +39,11 @@ class Pattern {
     int length() {
         if (!exists()) return StepLengths.DEFAULT;
         if (model.clipKey().equals(askedKey)) return asked;
-        return StepLengths.of(model.memory.get(memoryKey()), clip.getLoopLength().get(), steps, choices);
+        double loop = clip.getLoopLength().get();
+        Integer saved = model.memory.get(memoryKey());
+        // An older pattern keeps the length of its steps, so its notes show on the same steps
+        int old = oldSteps > 0 ? StepLengths.filling(loop, oldSteps, choices) : -1;
+        return StepLengths.of(old >= 0 ? Integer.valueOf(old) : saved, loop, steps, choices);
     }
 
     private String memoryKey() { return model.clipKey() + "|len" + steps; }
@@ -95,7 +102,8 @@ class Pattern {
     }
 
     /**
-     * Changes the length of a step, and shows the clip in the editor. The notes stay on their steps, so the pattern plays faster or slower.
+     * Changes the length of a step, and shows the clip in the editor. The notes stay on their steps, so the
+     * pattern plays faster or slower.
      * When some notes are not on a step, or lie after the loop, every note stays at its time instead: moving
      * them could put two notes on the same place, and lose one.
      *

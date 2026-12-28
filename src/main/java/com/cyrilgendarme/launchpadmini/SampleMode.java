@@ -8,13 +8,15 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Sample sequencer ("User" button). The first two rows play and pick one of 16 samples, the other six are
- * its 48 steps, and the arrow column sets how long a step lasts.
+ * Sample sequencer ("User" button). The first four rows play and pick one of 32 samples, the other four are
+ * its 32 steps, and the arrow column sets how long a step lasts.
  */
 class SampleMode implements Mode {
     static final String TRACK = "Samples";
-    private static final int SAMPLE_ROWS = 2, SAMPLES = 16, FIRST_KEY = 36, VELOCITY = 100;
-    static final int STEPS = 48;
+    private static final int SAMPLE_ROWS = 4, SAMPLES = 32, FIRST_KEY = 36, VELOCITY = 100;
+    static final int STEPS = 32;
+    /** Steps in the first versions: their patterns are recognized by their loop. */
+    private static final int OLD_STEPS = 48;
     private final Model model;
     private final Pattern pattern;
     private final SettableStringValue folder;
@@ -22,8 +24,8 @@ class SampleMode implements Mode {
 
     SampleMode(Model model) {
         this.model = model;
-        pattern = new Pattern(model, model.sampleClip, STEPS, StepLengths.BEATS.length, false);
-        folder = model.host.getPreferences().getStringSetting("Samples folder (first 16 files, optional)", "User mode", 300, "");
+        pattern = new Pattern(model, model.sampleClip, STEPS, StepLengths.BEATS.length, false, OLD_STEPS);
+        folder = model.host.getPreferences().getStringSetting("Samples folder (first 32 files, optional)", "User mode", 300, "");
         folder.markInterested();
     }
 

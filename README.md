@@ -36,7 +36,7 @@ Rows are counted from the top, columns from the left. The **arrow column** is th
 Its last button (Stop Solo Mute) is also **Shift**: tap it for its own action, or hold it to change what
 another button does.
 
-### Arrows, in every mode
+### Arrows, in every mode but Drums
 
 The four arrows move the selected track and scene in the direction they point **on screen**:
 
@@ -84,7 +84,20 @@ first. If you then move to another instrument with the arrows, the columns are t
 |---|---|
 | 1 to 6 | Length of a step: 1/32, 1/16, 1/8, 1/4, 1/2 or 1 **beat** |
 | 7 | Next 8 items, then back to the first |
-| 8 | Play or stop the clip |
+| 8 | Launch the clip of the current scene. Pressed again, it starts over |
+| Shift + 7 | Stop the drum track |
+
+In this mode the four top arrows are different, in every Bitwig view:
+
+| Top arrow | Action |
+|---|---|
+| Up | Copy the pattern of the current scene: all drums, step length, offsets and mutes |
+| Down | Paste it into the current scene. It replaces the clip there; undo in Bitwig brings that clip back |
+| Left / right | Previous or next scene (Shift: by 8) |
+| Shift + up / down | Previous or next track |
+
+You paste the copied clip as it is **when you paste**, with any change made since you copied it. It has to be on
+the same track.
 
 See [Steps and loop](#steps-and-loop).
 

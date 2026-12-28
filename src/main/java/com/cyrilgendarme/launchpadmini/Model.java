@@ -274,7 +274,11 @@ class Model {
     }
 
     /** Name of the selected clip in the project's memory. */
-    String clipKey() { return track.name().get() + "|" + scene; }
+    String clipKey() { return clipKey(scene); }
+
+    String clipKey(int scene) { return track.name().get() + "|" + scene; }
+
+    boolean hasContent(int scene) { return slot(slots, scene).hasContent().get(); }
 
     static boolean hasNote(Clip clip, int x, int key) { return "NoteOn".equals(clip.getStep(0, x, key).state().toString()); }
 

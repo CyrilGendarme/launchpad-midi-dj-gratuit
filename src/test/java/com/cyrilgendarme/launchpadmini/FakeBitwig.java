@@ -91,7 +91,7 @@ class FakeBitwig {
                 default -> { }
             }
             if (name.startsWith("add") && name.endsWith("Observer")) { observers.put(path + "." + name, args[0]); return null; }
-            if (method.getReturnType() == void.class) { log(path + "." + name + Arrays.toString(args)); return null; }
+            if (method.getReturnType() == void.class) { log(path + "." + name + Arrays.deepToString(args)); return null; }
             // Children: banks and named cursors are told apart by their arguments
             String child = switch (name) {
                 case "getItemAt" -> path + "[" + args[0] + "]";

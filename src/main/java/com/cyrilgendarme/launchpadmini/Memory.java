@@ -22,12 +22,26 @@ public class Memory {
     public void put(String key, int value) {
         values.remove(clean(key));
         values.put(clean(key), value);
+        save();
+    }
+
+    private void save() {
         String text = text();
         for (Iterator<String> it = values.keySet().iterator(); text.length() > MAX_CHARS && it.hasNext(); text = text()) {
             it.next();
             it.remove();
         }
         store.set(text);
+    }
+
+    /** Gives the keys starting with {@code to} the values of those starting with {@code from}, and no other. */
+    public void copy(String from, String to) {
+        String source = clean(from), target = clean(to);
+        Map<String, Integer> copies = new LinkedHashMap<>();
+        values.forEach((key, value) -> { if (key.startsWith(source)) copies.put(target + key.substring(source.length()), value); });
+        values.keySet().removeIf(key -> key.startsWith(target));
+        values.putAll(copies);
+        save();
     }
 
     private void load(String text) {

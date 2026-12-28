@@ -45,6 +45,8 @@ public class Tests {
         tests.put("every note survives every step length", t -> t.stretchRandom());
         tests.put("notes between steps are kept in place", t -> t.keepInPlace());
         tests.put("looking at a clip changes nothing", t -> t.lookOnly());
+        tests.put("drum launch and stop", t -> t.drumLaunch());
+        tests.put("drum copy and paste", t -> t.drumCopy());
         tests.put("samples play and sequence", t -> t.samples());
         tests.put("step length stretches the pattern", t -> t.stretch());
         tests.put("samples track is created", t -> t.createSamples());
@@ -441,11 +443,67 @@ public class Tests {
         lit(Surface.padIndex(6, 0), light(Surface.padIndex(6, 4)));
         bitwig.run(2000);
         side(6); // only three items: nothing to scroll
-        side(7);
         same(3, times(36).size());
     }
 
     private void lit(int index, String led) { same(led.substring(6), light(index).substring(6)); }
+
+    private void drumLaunch() {
+        drums();
+        side(7);
+        called(SLOTS + ".launch[0]");
+        bitwig.set(SLOTS + "[0].isPlaying", true);
+        bitwig.calls.clear();
+        side(7); // already playing: launched again, not stopped
+        called(SLOTS + ".launch[0]");
+        notCalled(".stop[]");
+        bitwig.calls.clear();
+        shifted(() -> side(6));
+        called(T + ".stop[]");
+        notCalled(".launch");
+        press(Surface.RIGHT); // an empty scene
+        bitwig.calls.clear();
+        side(7);
+        notCalled(".launch");
+    }
+
+    private void drumCopy() {
+        drums();
+        press(Surface.DOWN); // nothing copied
+        notCalled("copySlotsOrScenes");
+        lit(Surface.DOWN, Led.OFF);
+        pad(6, 0);
+        pad(5, 0); // +1/16
+        pad(0, 2); // muted while empty
+        press(Surface.UP);
+        lit(Surface.UP, Led.GREEN);
+        press(Surface.DOWN); // on itself
+        notCalled("copySlotsOrScenes");
+        notCalled("selectNext");
+        press(Surface.RIGHT);
+        press(Surface.RIGHT);
+        lit(Surface.UP, Led.OFF);
+        lit(Surface.DOWN, Led.GREEN);
+        bitwig.set(LAYOUT, "MIX"); // left and right change scene in both views
+        press(Surface.LEFT);
+        called(SLOTS + ".select[1]");
+        press(Surface.DOWN);
+        called(SLOTS + "[1].replaceInsertionPoint.copySlotsOrScenes[[" + SLOTS + "[0]]]");
+        same(1L, bitwig.calls.stream().filter(c -> c.contains("copySlotsOrScenes")).count());
+        bitwig.set(SLOTS + "[1].hasContent", true);
+        bitwig.set(DRUM_CLIP + ".clipLauncherSlot.sceneIndex", 1);
+        bitwig.run(200);
+        String saved = String.valueOf(bitwig.values.get("host.getDocumentState.getStringSetting"));
+        require(saved.contains("Beat|1|36=2") && saved.contains("Beat|0|36=2"), "offsets copied: " + saved);
+        lit(Surface.padIndex(0, 2), Led.RED);
+        press(Surface.RIGHT);
+        bitwig.set(T + ".name", "Other");
+        bitwig.calls.clear();
+        press(Surface.DOWN); // the copy is on another track
+        notCalled("copySlotsOrScenes");
+        shifted(() -> press(Surface.DOWN));
+        called(T + ".selectNext[]");
+    }
 
     private void stretchRandom() {
         Random random = new Random(2);

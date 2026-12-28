@@ -81,6 +81,9 @@ class Pattern {
         });
     }
 
+    /** The clip was replaced: read its length again. */
+    void forget() { askedKey = null; }
+
     private void setLoop(int length) {
         double beats = steps * StepLengths.BEATS[length];
         if (Math.abs(clip.getLoopLength().get() - beats) < 1e-6) return;

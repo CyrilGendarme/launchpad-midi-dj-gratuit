@@ -34,6 +34,10 @@ class DrumMode implements Mode {
     /** Items muted while they have no note yet: their next notes are written muted. */
     private final Set<String> mutedEmpty = new HashSet<>();
 
+    /** Scene of the copied pattern (-1: none), and the track it is on. */
+    private int copied = -1, copiedPosition;
+    private String copiedTrack;
+
     DrumMode(Model model) {
         this.model = model;
         pattern = new Pattern(model, model.drumClip, STEPS, 6, true);
@@ -167,12 +171,69 @@ class DrumMode implements Mode {
         model.say(name(key) + ": offset " + (pattern.stepBeats() < 0.25 ? DrumGrid.SHORT_NAMES : DrumGrid.OFFSET_NAMES)[row]);
     }
 
-    /** Six step lengths, then the next eight items; the last arrow plays or stops the clip. */
+    /** Up copies the pattern, down pastes it, left and right change scene. With shift, up and down change track. */
+    @Override
+    public boolean arrow(int cc, boolean shift) {
+        switch (cc) {
+            case Surface.UP -> { if (shift) model.moveTrack(-1); else copy(); }
+            case Surface.DOWN -> { if (shift) model.moveTrack(1); else paste(); }
+            case Surface.LEFT -> model.moveScene(shift ? -Model.SIZE : -1);
+            default -> model.moveScene(shift ? Model.SIZE : 1);
+        }
+        return true;
+    }
+
+    private void copy() {
+        if (!model.hasContent(model.scene())) {
+            model.say("No pattern to copy in this scene");
+            return;
+        }
+        copied = model.scene();
+        copiedTrack = model.track.name().get();
+        copiedPosition = model.track.position().get();
+        model.say("Pattern of scene " + (copied + 1) + " copied");
+    }
+
+    private boolean canPaste() {
+        return copied >= 0 && copied != model.scene() && model.track.name().get().equals(copiedTrack)
+                && model.track.position().get() == copiedPosition && model.hasContent(copied);
+    }
+
+    /** Bitwig copies the whole clip itself, as one action that it can undo. */
+    private void paste() {
+        if (!canPaste()) {
+            model.say(copied < 0 ? "Nothing copied yet" : copied == model.scene() ? "Go to another scene to paste" : "The copied pattern is not on this track any more");
+            return;
+        }
+        int target = model.scene();
+        Model.slot(model.slots, target).replaceInsertionPoint().copySlotsOrScenes(Model.slot(model.slots, copied));
+        String from = model.clipKey(copied) + "|", to = model.clipKey(target) + "|";
+        model.memory.copy(from, to);
+        mutedEmpty.removeIf(key -> key.startsWith(to));
+        for (String key : List.copyOf(mutedEmpty)) if (key.startsWith(from)) mutedEmpty.add(to + key.substring(from.length()));
+        pattern.forget();
+        // The clip is a new one: have the clip cursor follow it
+        model.host.scheduleTask(() -> { if (model.scene() == target) model.select(target); }, 100);
+        model.say("Pattern of scene " + (copied + 1) + " pasted in scene " + (target + 1));
+    }
+
+    private void launch() {
+        if (model.hasContent(model.scene())) model.slots.launch(model.scene());
+        else model.say("No pattern in this scene yet");
+    }
+
+    /** With shift, the seventh arrow stops the track. */
+    @Override
+    public void shiftSide(int row) {
+        if (row == 6) model.track.stop(); else side(row);
+    }
+
+    /** Six step lengths, then the next eight items; the last arrow launches the clip. */
     @Override
     public void side(int row) {
         if (row < pattern.choices) pattern.setLength(row, key -> offset(key, notes(key)));
         else if (row == 6) selected = firstItem = firstItem + Model.SIZE < items().size() ? firstItem + Model.SIZE : 0;
-        else model.togglePlay();
+        else launch();
     }
 
     @Override
@@ -196,6 +257,10 @@ class DrumMode implements Mode {
         Integer key = item(items, selected - firstItem);
         if (key != null) renderSteps(surface, key, hasClip);
 
+        surface.button(Surface.UP, model.hasContent(model.scene()) ? copied == model.scene() ? Led.GREEN : Led.WHITE : Led.OFF);
+        surface.button(Surface.DOWN, canPaste() ? Led.GREEN : Led.OFF);
+        surface.button(Surface.LEFT, model.canMoveScene(-1) ? Led.WHITE : Led.OFF);
+        surface.button(Surface.RIGHT, model.canMoveScene(1) ? Led.WHITE : Led.OFF);
         pattern.renderLengths(surface);
         if (items.size() > Model.SIZE) surface.side(6, Led.BLUE);
         if (hasClip) surface.side(7, Model.slot(model.slots, model.scene()).isPlaying().get() ? Led.GREEN : Led.DIM_GREEN);

@@ -85,7 +85,8 @@ public class LaunchpadMiniExtension extends ControllerExtension {
             case Surface.USER -> open(user);
             default -> {
                 if (cc % 10 != 9 || cc < 29 || cc > 89) return;
-                mode.side(8 - cc / 10);
+                int row = 8 - cc / 10;
+                if (shift) mode.shiftSide(row); else mode.side(row);
             }
         }
     }
@@ -95,13 +96,14 @@ public class LaunchpadMiniExtension extends ControllerExtension {
         mode.enter();
     }
 
-    // Arrows: the selection moves the way the arrow points on screen, in every mode
+    // Arrows: the selection moves the way the arrow points on screen, unless the mode uses them
 
     private boolean isTrackArrow(int cc) { return model.tracksAreRows() == (cc == Surface.UP || cc == Surface.DOWN); }
 
     private static int direction(int cc) { return cc == Surface.UP || cc == Surface.LEFT ? -1 : 1; }
 
     private void arrow(int cc) {
+        if (mode.arrow(cc, shift)) return;
         int by = direction(cc) * (shift ? Model.SIZE : 1);
         if (isTrackArrow(cc)) model.moveTrack(by); else model.moveScene(by);
     }

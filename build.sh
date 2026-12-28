@@ -35,7 +35,9 @@ for action in "$@"; do
     install)
       target="${BITWIG_EXTENSIONS:-$HOME/Bitwig Studio/Extensions}"
       [ -d "$HOME/Documents/Bitwig Studio/Extensions" ] && target="$HOME/Documents/Bitwig Studio/Extensions"
-      cp build/LaunchpadMiniDJ.bwextension "$target/"
+      # Replaced in one go: Bitwig may still be reading classes from the current file
+      cp build/LaunchpadMiniDJ.bwextension "$target/.LaunchpadMiniDJ.new"
+      mv "$target/.LaunchpadMiniDJ.new" "$target/LaunchpadMiniDJ.bwextension"
       echo "Installed in $target"
       ;;
     *) echo "Unknown action: $action" >&2; exit 1 ;;

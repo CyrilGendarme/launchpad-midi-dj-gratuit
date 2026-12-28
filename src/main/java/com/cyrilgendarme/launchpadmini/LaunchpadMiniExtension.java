@@ -10,6 +10,8 @@ public class LaunchpadMiniExtension extends ControllerExtension {
     private Surface surface;
     private Model model;
     private Mode session, drums, keys, user, mode;
+    /** Mode in which a pad was last pressed: it also gets the release. */
+    private Mode pressedIn;
     private boolean shift, shiftUsed;
 
     protected LaunchpadMiniExtension(ControllerExtensionDefinition definition, ControllerHost host) {
@@ -59,7 +61,10 @@ public class LaunchpadMiniExtension extends ControllerExtension {
         } else if (pressed && status == 0x90 && number >= 11 && number <= 88 && number % 10 >= 1 && number % 10 <= 8) {
             shiftUsed = true;
             int row = 8 - number / 10, col = number % 10 - 1;
+            pressedIn = mode;
             if (shift) mode.shiftPad(row, col); else mode.pad(row, col);
+        } else if (!pressed && status == 0x90 && pressedIn != null) {
+            pressedIn.release();
         }
         ((ControllerHost) getHost()).requestFlush();
     }

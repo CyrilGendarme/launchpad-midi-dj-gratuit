@@ -98,10 +98,10 @@ folder set in the controller's settings, or leaves the pads empty for you to dro
 Each row is one of the 8 tracks shown in Session.
 
 - **Column 1:** back to the original key.
-- **Columns 2 and 3:** one semitone down or up, up to 12.
+- **Columns 2 and 3:** one semitone down or up per press, up to 12. Hold to keep going.
 - **Columns 4 to 8:** show the shift (blue: down, orange: up).
-- **Arrow column:** turns the row into the track's volume, and back. The eight pads are silence, -36, -24,
-  -18, -12, -6, 0 and +6 dB. When the volume is between two of them, the closest one lights up.
+- **Arrow column:** turns the row into the track's volume, and back. The eight pads are -30, -24, -18, -14,
+  -10, -6, -3 and 0 dB. When the volume is between two of them, the closest one lights up.
 
 The first shift adds a device to the track: **Note Transpose** before an instrument, **Pitch Shifter** at the
 end of an audio track or group. If the track already has one, that one is used, and reset sets it to 0. Tracks

@@ -11,6 +11,10 @@ import java.util.Map;
  */
 class KeysMode implements Mode {
     private static final int RANGE = 12;
+    /** Holding minus or plus: milliseconds before it repeats, then between two semitones. */
+    private static final int HOLD = 500, REPEAT = 200;
+    /** Changes with each press and release, which ends the repeats under way. */
+    private int press;
     private final Model model;
     /** Positions of the tracks whose row shows the volume. */
     private final BitSet volumeRows = new BitSet();
@@ -72,6 +76,24 @@ class KeysMode implements Mode {
             return;
         }
         if (col > 2) return;
+        shift(row, col);
+        if (col > 0) repeat(row, col, track.position().get(), ++press, HOLD);
+    }
+
+    @Override
+    public void release() { press++; }
+
+    private void repeat(int row, int col, int position, int current, int delay) {
+        model.host.scheduleTask(() -> {
+            // The row may show another track by now
+            if (press != current || Model.track(model.window, row).position().get() != position) return;
+            shift(row, col);
+            repeat(row, col, position, current, REPEAT);
+        }, delay);
+    }
+
+    private void shift(int row, int col) {
+        Track track = Model.track(model.window, row);
         Shifter shifter = shifter(row);
         if (shifter == null) {
             model.say(track.name().get() + ": no key to shift on this track");

@@ -177,10 +177,11 @@ public class Tests {
     }
 
     private void volumes() {
-        require(Math.abs(VolumeSteps.value(6) - 0.7937) < 0.0001, "0 dB");
-        require(Math.abs(VolumeSteps.value(7) - 1) < 0.01, "+6 dB");
+        require(Math.abs(VolumeSteps.value(7) - 0.7937) < 0.0001, "0 dB");
         for (int i = 0; i < 8; i++) same(i, VolumeSteps.closest(VolumeSteps.value(i)));
-        same(6, VolumeSteps.closest(0.78));
+        same(7, VolumeSteps.closest(0.78));
+        same(7, VolumeSteps.closest(1));
+        same(0, VolumeSteps.closest(0));
     }
 
     // Modes
@@ -422,6 +423,15 @@ public class Tests {
         lit(Surface.padIndex(1, 3), Led.DIM_ORANGE);
         lit(Surface.padIndex(1, 4), Led.OFF);
         lit(Surface.padIndex(1, 0), Led.WHITE);
+        int held = Surface.padIndex(1, 2);
+        midi(0x90, held, 127);
+        bitwig.run(950); // held: again after 0.5 s, then every 0.2 s
+        same(5.0, ((Number) bitwig.values.get(parameter)).doubleValue());
+        press(Surface.DRUMS); // the release still stops it after a change of mode
+        midi(0x90, held, 0);
+        bitwig.run(2000);
+        same(5.0, ((Number) bitwig.values.get(parameter)).doubleValue());
+        press(Surface.KEYS);
         for (int i = 0; i < 20; i++) pad(1, 1);
         same(-12.0, ((Number) bitwig.values.get(parameter)).doubleValue());
         pad(1, 0);
@@ -462,10 +472,10 @@ public class Tests {
         start();
         press(Surface.KEYS);
         side(2);
-        pad(2, 6);
+        pad(2, 7);
         String volume = WINDOW + "[2].volume.value";
         require(Math.abs((Double) bitwig.values.get(volume) - 0.7937) < 0.0001, "0 dB");
-        bitwig.set(volume, 0.70); // between -6 dB (0.63) and 0 dB (0.79): closest is -6
+        bitwig.set(volume, 0.65); // between -6 dB (0.63) and -3 dB (0.71): closest is -6
         lit(Surface.padIndex(2, 5), Led.GREEN);
         lit(Surface.padIndex(2, 6), Led.OFF);
         side(7);

@@ -85,8 +85,7 @@ public class LaunchpadMiniExtension extends ControllerExtension {
             case Surface.USER -> open(user);
             default -> {
                 if (cc % 10 != 9 || cc < 29 || cc > 89) return;
-                int row = 8 - cc / 10;
-                if (shift) mode.shiftSide(row); else mode.side(row);
+                mode.side(8 - cc / 10);
             }
         }
     }

@@ -8,7 +8,7 @@ class Model {
     static final UUID DRUM_MACHINE = UUID.fromString("8ea97e45-0255-40fd-bc7e-94419741e9d1");
     static final UUID NOTE_TRANSPOSE = UUID.fromString("0815cd9e-3a31-4429-a268-dabd952a3b68");
     static final UUID PITCH_SHIFTER = UUID.fromString("384fe469-6023-4f69-9560-e0c2eec2da49");
-    static final int SIZE = 8, SCENES = 256, TRACKS = 64, KEYS = 128;
+    static final int SIZE = 8, SCENES = 256, TRACKS = 64, KEYS = 128, WHOLE_STEPS = 256;
     static final String AUTO = "Follow the screen", TRACK_ROWS = "Tracks are rows", TRACK_COLUMNS = "Tracks are columns";
 
     final ControllerHost host;
@@ -22,10 +22,12 @@ class Model {
     final ClipLauncherSlotBank slots;
     final PinnableCursorDevice drums;
     final DrumPadBank drumPads;
-    /** The selected clip on a grid of 1/32 notes, for the drum mode. */
+    /** The selected clip, on the grid of the drum mode, and of the user mode. */
     final PinnableCursorClip drumClip;
-    /** The selected clip on a grid of the chosen step length, for the user mode. */
     final PinnableCursorClip sampleClip;
+    /** The selected clip on a coarse grid, to see its notes after the loop. */
+    private final PinnableCursorClip wholeClip;
+    private static final double WHOLE_STEP = 0.25;
     final Memory memory;
     private final SettableEnumValue orientation;
     /** The Drum Machine of each track of {@link #all}, and of the selected track. */
@@ -95,9 +97,10 @@ class Model {
             pad.color().markInterested();
         }
 
-        drumClip = clip("LAUNCHPAD_MINI_DJ_DRUM_CLIP", DrumGrid.TICKS_PER_BAR * DrumGrid.MAX_BARS);
-        drumClip.setStepSize(DrumGrid.TICK_BEATS);
-        sampleClip = clip("LAUNCHPAD_MINI_DJ_SAMPLE_CLIP", StepLengths.STEPS);
+        drumClip = clip("LAUNCHPAD_MINI_DJ_DRUM_CLIP", DrumMode.STEPS * Pattern.MAX_TICKS_PER_STEP);
+        sampleClip = clip("LAUNCHPAD_MINI_DJ_SAMPLE_CLIP", SampleMode.STEPS * 2);
+        wholeClip = clip("LAUNCHPAD_MINI_DJ_WHOLE_CLIP", WHOLE_STEPS);
+        wholeClip.setStepSize(WHOLE_STEP);
     }
 
     private PinnableCursorClip clip(String id, int width) {
@@ -274,6 +277,14 @@ class Model {
     String clipKey() { return track.name().get() + "|" + scene; }
 
     static boolean hasNote(Clip clip, int x, int key) { return "NoteOn".equals(clip.getStep(0, x, key).state().toString()); }
+
+    /** True if the selected clip has a note at or after this time (looks at the first 64 beats). */
+    boolean hasNoteAfter(double beats) {
+        for (int x = (int) Math.ceil(beats / WHOLE_STEP - 1e-6); x < WHOLE_STEPS; x++) {
+            for (int key = 0; key < KEYS; key++) if (hasNote(wholeClip, x, key)) return true;
+        }
+        return false;
+    }
 
     void togglePlay() {
         if (!slot(slots, scene).hasContent().get()) return;

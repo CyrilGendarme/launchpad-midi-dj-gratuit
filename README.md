@@ -72,17 +72,20 @@ first. If you then move to another instrument with the arrows, the columns are t
 |---|---|
 | 1 | Mute or unmute the item in this clip only (green: on, red: muted) |
 | 2 to 6 | Offset of the item: -1/16, -1/32, 0, +1/32, +1/16 (note values) |
-| 7 and 8 | 16 steps of the selected item, 1/16 note each |
+| 7 and 8 | 16 steps of the selected item |
 
 - The first press on an offset pad of another column only **selects** that item. The next press changes its offset.
 - The offset moves every note of the item. A note pushed before the start goes to the end of the loop.
-- Pressing a step in an empty slot creates a clip of one bar.
+- Pressing a step in an empty slot creates a clip.
+- With steps shorter than 1/4 beat (1/16 note), the offsets are one step and half a step.
 
 | Arrow column | Action |
 |---|---|
-| 1 to 4 | Show bar 1 to 4. With Shift: set the clip to 1, 2, 3 or 4 bars |
-| 5 and 6 | Previous or next 8 items |
-| 7 | Play or stop the clip |
+| 1 to 6 | Length of a step: 1/32, 1/16, 1/8, 1/4, 1/2 or 1 **beat** |
+| 7 | Next 8 items, then back to the first |
+| 8 | Play or stop the clip |
+
+See [Steps and loop](#steps-and-loop).
 
 ### User: sample sequencer
 
@@ -95,10 +98,22 @@ folder set in the controller's settings, or leaves the pads empty for you to dro
 | 1 and 2 | Play one of the 16 samples and select it |
 | 3 to 8 | 48 steps of the selected sample |
 
-- **Arrow column 1 to 7:** length of a step, 1/32, 1/16, 1/8, 1/4, 1/2, 1 or 2 **beats**. It applies to the
-  whole pattern, which keeps its steps and plays faster or slower.
-- **Shift + step pad:** makes that step the last one of the pattern. 16 or 32 steps stay in time with 4/4.
+- **Arrow column 1 to 7:** length of a step, 1/32, 1/16, 1/8, 1/4, 1/2, 1 or 2 **beats**.
 - **Arrow column 8:** plays or stops the pattern.
+
+### Steps and loop
+
+In Drums and User, every step pad is always a step. The loop is the number of steps times the length of a step:
+
+| Step (beats) | 1/32 | 1/16 | 1/8 | 1/4 | 1/2 | 1 | 2 |
+|---|---|---|---|---|---|---|---|
+| Drums, 16 steps | 1/2 beat | 1 beat | 2 beats | 1 bar | 2 bars | 4 bars | |
+| User, 48 steps | 1.5 beats | 3 beats | 6 beats | 3 bars | 6 bars | 12 bars | 24 bars |
+
+- Changing the step length keeps the notes on their steps, so the pattern plays faster or slower.
+- If a clip has notes between the steps or after the loop, its notes stay at their time and only the loop
+  changes. No note is deleted. Notes after the loop are not played until the loop is long enough again.
+- Opening a clip changes nothing. If its loop does not fit any step length, the first step you press sets it.
 
 ### Keys: key and volume
 
@@ -122,7 +137,7 @@ with a Drum Machine have no key, so they are left alone.
 - Offsets and step lengths are saved in the Bitwig project, by track name and scene. After a rename, notes stay
   as they are, but an offset of 1/16 is then shown as plain steps.
 - Undo in Bitwig works on everything the Launchpad writes.
-- Limits: 64 tracks, 256 scenes, 4 bars in Drums. Only notes on MIDI channel 1 are shown.
+- Limits: 64 tracks, 256 scenes, Only notes on MIDI channel 1 are shown.
 
 ## Build
 
@@ -140,6 +155,7 @@ Set `BITWIG_JAR` if Bitwig is not in its usual folder. On Windows, run the scrip
 | `Model` | Selected track, scene and clip in Bitwig |
 | `Surface`, `Led` | Lights |
 | `SessionMode`, `DrumMode`, `SampleMode`, `KeysMode` | The four modes |
+| `Pattern` | Steps, step length and loop of the selected clip |
 | `DrumGrid`, `VolumeSteps`, `StepLengths` | Offsets, volumes and step lengths |
 | `Memory` | What is saved in the project |
 | `src/test` | Stand-in for Bitwig and the tests |

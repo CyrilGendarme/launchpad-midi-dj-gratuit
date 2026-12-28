@@ -18,8 +18,18 @@ class FakeBitwig {
     final List<String> calls = new ArrayList<>();
     final List<String> sysex = new ArrayList<>();
     final PriorityQueue<Task> tasks = new PriorityQueue<>(Comparator.comparingLong((Task t) -> t.at).thenComparingLong(t -> t.order));
-    /** Notes of a clip by [step, key], for each clip cursor path. */
-    final Map<String, TreeMap<List<Integer>, Note>> clips = new HashMap<>();
+    /** Notes of the only clip by key, then time in beats, and the step size of each clip cursor. */
+    final Map<Integer, TreeMap<Double, Note>> notes = new TreeMap<>();
+    final Map<String, Double> stepSizes = new HashMap<>();
+
+    /** Time of the first note that the cursor sees in this step, or null. */
+    Double at(String clip, int x, int key) {
+        double size = stepSizes.getOrDefault(clip, 0.25);
+        Double time = notes.computeIfAbsent(key, k -> new TreeMap<>()).ceilingKey(x * size - 1e-9);
+        return time != null && time < (x + 1) * size - 1e-9 ? time : null;
+    }
+
+    Note note(String clip, int x, int key) { return at(clip, x, key) == null ? null : notes.get(key).get(at(clip, x, key)); }
     /** Called with each logged call, to react as Bitwig would. */
     java.util.function.Consumer<String> reaction = call -> {};
     /** Path of the device search by "track/device id". */
@@ -111,22 +121,22 @@ class FakeBitwig {
         }
 
         private Object clip(String name, Object[] a) {
-            TreeMap<List<Integer>, Note> notes = clips.computeIfAbsent(path, p -> new TreeMap<>(Comparator.comparing((List<Integer> l) -> l.get(0)).thenComparing(l -> l.get(1))));
             switch (name) {
-                case "getStep" -> { return step(notes, List.of((Integer) a[1], (Integer) a[2])); }
+                case "getStep" -> { return step((Integer) a[1], (Integer) a[2]); }
+                case "setStepSize" -> stepSizes.put(path, (Double) a[0]);
                 case "setStep" -> {
-                    // As in Bitwig, a new note cuts the one it lands on
                     int x = (Integer) a[1], key = (Integer) a[2];
-                    require(!notes.containsKey(List.of(x, key)), "note written over another at " + x);
-                    notes.put(List.of(x, key), new Note((Integer) a[3] / 127.0, (Double) a[4], false));
+                    require(at(path, x, key) == null, "note written over another at " + x);
+                    notes.get(key).put(x * stepSizes.get(path), new Note((Integer) a[3] / 127.0, (Double) a[4], false));
                 }
-                case "clearStep" -> notes.remove(List.of((Integer) a[1], (Integer) a[2]));
+                case "clearStep" -> { while (at(path, (Integer) a[1], (Integer) a[2]) != null) notes.get(a[2]).remove(at(path, (Integer) a[1], (Integer) a[2])); }
                 case "moveStep" -> {
-                    int x = (Integer) a[1], key = (Integer) a[2], to = x + (Integer) a[3];
-                    Note note = notes.remove(List.of(x, key));
-                    require(note != null, "no note to move at " + x);
-                    require(!notes.containsKey(List.of(to, key)), "note moved over another at " + to);
-                    notes.put(List.of(to, key), note);
+                    int x = (Integer) a[1], key = (Integer) a[2], dx = (Integer) a[3];
+                    Double from = at(path, x, key);
+                    require(from != null, "no note to move at " + x);
+                    Note note = notes.get(key).remove(from);
+                    require(at(path, x + dx, key) == null, "note moved over another at " + (x + dx));
+                    notes.get(key).put(from + dx * stepSizes.get(path), note);
                 }
                 default -> { return null; }
             }
@@ -134,15 +144,15 @@ class FakeBitwig {
             return Void.TYPE;
         }
 
-        private Object step(TreeMap<List<Integer>, Note> notes, List<Integer> at) {
+        private Object step(int x, int key) {
             return Proxy.newProxyInstance(NoteStep.class.getClassLoader(), new Class<?>[] {NoteStep.class}, (p, method, args) -> {
-                Note note = notes.get(at);
+                Note note = note(path, x, key);
                 return switch (method.getName()) {
                     case "state" -> method.getReturnType().getEnumConstants()[note == null ? empty(method) : on(method)];
                     case "velocity" -> note.velocity();
                     case "duration" -> note.duration();
                     case "isMuted" -> note != null && note.muted();
-                    case "setIsMuted" -> { notes.put(at, new Note(note.velocity(), note.duration(), (Boolean) args[0])); yield null; }
+                    case "setIsMuted" -> { notes.get(key).put(at(path, x, key), new Note(note.velocity(), note.duration(), (Boolean) args[0])); yield null; }
                     default -> throw new IllegalStateException(method.getName());
                 };
             });

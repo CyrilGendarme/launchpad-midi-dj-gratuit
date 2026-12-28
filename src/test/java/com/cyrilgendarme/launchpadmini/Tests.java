@@ -40,6 +40,10 @@ public class Tests {
         tests.put("a stale clip is never written", t -> t.staleClip());
         tests.put("Drums selects the drum track", t -> t.drumTrackFound());
         tests.put("Drums adds one track when there is none", t -> t.drumTrackCreated());
+        tests.put("drum step length stretches the pattern", t -> t.drumStretch());
+        tests.put("every note survives every step length", t -> t.stretchRandom());
+        tests.put("notes between steps are kept in place", t -> t.keepInPlace());
+        tests.put("looking at a clip changes nothing", t -> t.lookOnly());
         tests.put("samples play and sequence", t -> t.samples());
         tests.put("step length stretches the pattern", t -> t.stretch());
         tests.put("samples track is created", t -> t.createSamples());
@@ -107,6 +111,7 @@ public class Tests {
         bitwig.set(SLOTS + "[0].hasContent", true);
         bitwig.set(path + ".exists", true);
         bitwig.set(path + ".getLoopLength", beats);
+        bitwig.set(T + ".LAUNCHPAD_MINI_DJ_WHOLE_CLIP.exists", true);
         bitwig.set(path + ".playingStep", -1);
     }
 
@@ -143,11 +148,15 @@ public class Tests {
     private void called(String call) { require(bitwig.calls.contains(call), "no call " + call + " in " + bitwig.calls); }
     private void notCalled(String part) { require(bitwig.calls.stream().noneMatch(c -> c.contains(part)), "unexpected " + part + " in " + bitwig.calls); }
 
+    /** Ticks of the notes of a key inside the loop. */
     private Set<Integer> notes(String clip, int key) {
-        Set<Integer> steps = new TreeSet<>();
-        bitwig.clips.getOrDefault(clip, new TreeMap<>()).keySet().forEach(at -> { if (at.get(1) == key) steps.add(at.get(0)); });
-        return steps;
+        Set<Integer> ticks = new TreeSet<>();
+        double loop = ((Number) bitwig.values.getOrDefault(clip + ".getLoopLength", 0)).doubleValue();
+        for (int x = 0; x < loop / bitwig.stepSizes.get(clip) - 1e-6; x++) if (bitwig.at(clip, x, key) != null) ticks.add(x);
+        return ticks;
     }
+
+    private List<Double> times(int key) { return new ArrayList<>(bitwig.notes.getOrDefault(key, new TreeMap<>()).keySet()); }
 
     private static void same(Object expected, Object actual) { require(expected.equals(actual), "expected " + expected + ", got " + actual); }
 
@@ -162,7 +171,7 @@ public class Tests {
             for (int t = odd ? 1 : 0; t < length; t += 2) if (run % 50 == 0 || random.nextInt(3) == 0) ticks.set(t);
             BitSet now = (BitSet) ticks.clone(), late = new BitSet(), expected = new BitSet();
             ticks.stream().forEach(t -> expected.set(Math.floorMod(t + delta, length)));
-            for (DrumGrid.Move move : DrumGrid.shift(ticks, delta, length)) {
+            for (DrumGrid.Move move : DrumGrid.shift(ticks, delta, length, 2)) {
                 require(now.get(move.from()), "moves a missing note");
                 now.clear(move.from());
                 if (move.rewrite()) late.set(move.to());
@@ -177,13 +186,16 @@ public class Tests {
     private void offsets() {
         BitSet even = new BitSet(), odd = new BitSet();
         even.set(4); even.set(8); odd.set(3); odd.set(9);
-        same(0, DrumGrid.offset(null, new BitSet()));
-        same(-2, DrumGrid.offset(-2, even));
-        same(0, DrumGrid.offset(1, even));
-        same(1, DrumGrid.offset(null, odd));
-        same(-1, DrumGrid.offset(-1, odd));
-        same(1, DrumGrid.offset(2, odd));
-        for (int offset : DrumGrid.OFFSETS) for (int s = 0; s < 16; s++) same(s, DrumGrid.step(DrumGrid.tick(s, offset, 32), offset, 32));
+        same(0, DrumGrid.offset(null, new BitSet(), 2));
+        same(-2, DrumGrid.offset(-2, even, 2));
+        same(0, DrumGrid.offset(1, even, 2));
+        same(1, DrumGrid.offset(null, odd, 2));
+        same(-1, DrumGrid.offset(-1, odd, 2));
+        same(1, DrumGrid.offset(2, odd, 2));
+        for (int offset : DrumGrid.OFFSETS) for (int s = 0; s < 16; s++) for (int per : new int[] {2, 4, 8}) {
+            same(s, DrumGrid.step(DrumGrid.tick(s, offset, 16 * per, per), offset, 16 * per, per));
+            if (per > 2) { BitSet one = new BitSet(); one.set(DrumGrid.tick(s, offset, 16 * per, per)); if (per == 8) same(offset, DrumGrid.offset(null, one, per)); }
+        }
     }
 
     private void volumes() {
@@ -312,12 +324,12 @@ public class Tests {
         pad(6, 0);
         pad(0, 0);
         lit(Surface.padIndex(0, 0), Led.RED);
-        require(bitwig.clips.get(DRUM_CLIP).get(List.of(0, 36)).muted(), "note muted");
+        require(bitwig.note(DRUM_CLIP, 0, 36).muted(), "note muted");
         pad(6, 3); // a new note of a muted item is muted too
         bitwig.run(1000);
-        require(bitwig.clips.get(DRUM_CLIP).get(List.of(6, 36)).muted(), "new note muted");
+        require(bitwig.note(DRUM_CLIP, 6, 36).muted(), "new note muted");
         pad(0, 0);
-        require(bitwig.clips.get(DRUM_CLIP).values().stream().noneMatch(FakeBitwig.Note::muted), "all unmuted");
+        require(bitwig.notes.get(36).values().stream().noneMatch(FakeBitwig.Note::muted), "all unmuted");
         pad(0, 2); // no note yet
         lit(Surface.padIndex(0, 2), Led.RED);
     }
@@ -331,11 +343,7 @@ public class Tests {
         bitwig.run(2000);
         same(Set.of(2), notes(DRUM_CLIP, 36));
         bitwig.reaction = call -> {};
-        shifted(() -> side(1));
-        called(DRUM_CLIP + ".getLoopLength.set(8.0)");
-        side(1);
-        pad(6, 0);
-        same(Set.of(2, 32), notes(DRUM_CLIP, 36));
+        notCalled("getLoopLength.set");
     }
 
     private void staleClip() {
@@ -391,6 +399,85 @@ public class Tests {
         called(PADS + "[36].insertionPoint.insertBitwigDevice[32a4c607-039a-4998-be9c-578468f25454]");
     }
 
+    private void drumStretch() {
+        drums();
+        pad(6, 0);
+        pad(6, 4);
+        pad(4, 0); // +1/32 of a note: 1/8 beat
+        same(List.of(0.125, 1.125), times(36));
+        side(5); // 1 beat per step: the offset keeps its length
+        called(DRUM_CLIP + ".getLoopLength.set(16.0)");
+        same(List.of(0.125, 4.125), times(36));
+        lit(Surface.sideIndex(5), Led.YELLOW);
+        bitwig.run(300);
+        pad(1, 0); // -1/16 of a note, wrapping to the end
+        same(List.of(3.75, 15.75), times(36));
+        pad(7, 7); // the 16 pads are steps at every length
+        same(List.of(3.75, 14.75, 15.75), times(36));
+        bitwig.run(2000);
+        side(0); // 1/32 beat per step: the offset is one step
+        called(DRUM_CLIP + ".getLoopLength.set(0.5)");
+        same(List.of(0.09375, 0.4375, 0.46875), times(36));
+        lit(Surface.padIndex(6, 0), light(Surface.padIndex(6, 4)));
+        bitwig.run(2000);
+        side(6); // only three items: nothing to scroll
+        side(7);
+        same(3, times(36).size());
+    }
+
+    private void lit(int index, String led) { same(led.substring(6), light(index).substring(6)); }
+
+    private void stretchRandom() {
+        Random random = new Random(2);
+        for (int run = 0; run < 15; run++) {
+            drums();
+            int[] keys = {36, 38, 42};
+            for (int col = 0; col < 3; col++) {
+                pad(3, col);
+                for (int s = 0; s < 16; s++) if (random.nextInt(3) == 0) pad(6 + s / 8, s % 8);
+                pad(1 + random.nextInt(5), col);
+            }
+            List<List<Double>> before = new ArrayList<>();
+            for (int key : keys) before.add(times(key));
+            for (int i = 0; i < 8; i++) { side(random.nextInt(6)); bitwig.run(2000); }
+            side(3);
+            bitwig.run(2000);
+            for (int k = 0; k < 3; k++) same(before.get(k), times(keys[k]));
+        }
+    }
+
+    private void keepInPlace() {
+        drums();
+        clip(DRUM_CLIP, 8.0); // two bars of 1/16 notes, read as 16 steps of 1/2 beat
+        extension.flush();
+        TreeMap<Double, FakeBitwig.Note> notes = new TreeMap<>();
+        for (double time = 0; time < 8; time += 0.25) notes.put(time, new FakeBitwig.Note(0.5, 0.25, false));
+        bitwig.notes.put(36, new TreeMap<>(notes));
+        lit(Surface.sideIndex(4), Led.YELLOW);
+        side(3);
+        called(DRUM_CLIP + ".getLoopLength.set(4.0)");
+        same(notes, bitwig.notes.get(36));
+        bitwig.run(2000);
+        side(2); // notes after the loop now: still nothing moves
+        same(notes, bitwig.notes.get(36));
+        bitwig.run(2000);
+        side(4);
+        same(8.0, bitwig.values.get(DRUM_CLIP + ".getLoopLength"));
+        same(notes, bitwig.notes.get(36));
+    }
+
+    private void lookOnly() {
+        drums();
+        clip(DRUM_CLIP, 12.0); // no step length gives 3 bars
+        bitwig.calls.clear();
+        press(Surface.SESSION);
+        press(Surface.DRUMS);
+        pad(3, 1);
+        notCalled("getLoopLength.set");
+        pad(6, 0); // a first step makes the loop fit the 16 steps
+        called(DRUM_CLIP + ".getLoopLength.set(4.0)");
+    }
+
     private void samplesMode() {
         start();
         bitwig.set(T + ".name", "Samples");
@@ -407,13 +494,10 @@ public class Tests {
         called(T + ".playNote[45, 100]");
         pad(2, 0);
         pad(7, 7);
-        same(Set.of(0, 47), notes(SAMPLE_CLIP, 45));
+        same(List.of(0.0, 11.75), times(45));
         pad(7, 7);
         same(Set.of(0), notes(SAMPLE_CLIP, 45));
-        called(SAMPLE_CLIP + ".setStepSize[0.25]");
-        shifted(() -> pad(3, 7)); // 16 steps
-        called(SAMPLE_CLIP + ".getLoopLength.set(4.0)");
-        lit(Surface.padIndex(4, 0), Led.OFF);
+        for (int step = 0; step < 48; step++) require(!light(Surface.padIndex(2 + step / 8, step % 8)).endsWith("00 00 00"), "step " + step + " is dark");
         lit(Surface.sideIndex(3), Led.YELLOW);
     }
 
@@ -424,11 +508,11 @@ public class Tests {
         pad(0, 1);
         pad(3, 0);
         side(5); // 1 beat per step
-        called(SAMPLE_CLIP + ".setStepSize[1.0]");
         called(SAMPLE_CLIP + ".getLoopLength.set(48.0)");
-        same(Set.of(3), notes(SAMPLE_CLIP, 36));
-        same(Set.of(8), notes(SAMPLE_CLIP, 37));
-        same(1.0, bitwig.clips.get(SAMPLE_CLIP).get(List.of(3, 36)).duration());
+        same(List.of(3.0), times(36));
+        same(List.of(8.0), times(37));
+        same(1.0, bitwig.notes.get(36).get(3.0).duration());
+        bitwig.run(300);
         lit(Surface.sideIndex(5), Led.YELLOW);
         side(0);
         called(SAMPLE_CLIP + ".getLoopLength.set(1.5)");

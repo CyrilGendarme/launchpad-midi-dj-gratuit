@@ -14,7 +14,8 @@ import java.util.UUID;
  * five. The last two rows are the 16 steps of the selected item.
  */
 class DrumMode implements Mode {
-    private static final int STEP_ROWS = 6, STEPS = 16, VELOCITY = 100, FIRST_KEY = 36;
+    private static final int STEP_ROWS = 6, VELOCITY = 100, FIRST_KEY = 36;
+    static final int STEPS = 16;
     private static final String TRACK = "Drums";
     /** Bitwig's own drum instruments for a new track, by key: a set of eight, one per column. */
     private static final Map<Integer, String> KIT = Map.of(
@@ -27,13 +28,16 @@ class DrumMode implements Mode {
             46, "94fc934e-a4ba-44f1-aaaa-ae30920fab17",  // v9 Hat Open
             49, "84bd7819-2007-46e0-b930-b4dacff1974a"); // v9 Crash
     private final Model model;
+    private final Pattern pattern;
     /** First item shown, selected item: places in the list of items. */
     private int firstItem, selected;
-    private int bar;
     /** Items muted while they have no note yet: their next notes are written muted. */
     private final Set<String> mutedEmpty = new HashSet<>();
 
-    DrumMode(Model model) { this.model = model; }
+    DrumMode(Model model) {
+        this.model = model;
+        pattern = new Pattern(model, model.drumClip, STEPS, 6, true);
+    }
 
     /** Keys of the items: the filled pads of the drum machine, or every key from C1 for another instrument. */
     private List<Integer> items() {
@@ -52,22 +56,15 @@ class DrumMode implements Mode {
 
     private Clip clip() { return model.drumClip; }
 
-    private int length() {
-        int ticks = (int) Math.round(model.drumClip.getLoopLength().get() / DrumGrid.TICK_BEATS);
-        return Math.max(DrumGrid.TICKS_PER_STEP, Math.min(DrumGrid.TICKS_PER_BAR * DrumGrid.MAX_BARS, ticks));
-    }
-
-    private int bars() { return (length() + DrumGrid.TICKS_PER_BAR - 1) / DrumGrid.TICKS_PER_BAR; }
-
     private BitSet notes(int key) {
         BitSet ticks = new BitSet();
-        for (int t = 0, length = length(); t < length; t++) if (Model.hasNote(clip(), t, key)) ticks.set(t);
+        for (int t = 0, length = pattern.ticks(); t < length; t++) if (Model.hasNote(clip(), t, key)) ticks.set(t);
         return ticks;
     }
 
     private String memoryKey(int key) { return model.clipKey() + "|" + key; }
 
-    private int offset(int key, BitSet ticks) { return DrumGrid.offset(model.memory.get(memoryKey(key)), ticks); }
+    private int offset(int key, BitSet ticks) { return DrumGrid.offset(model.memory.get(memoryKey(key)), ticks, pattern.ticksPerStep()); }
 
     private boolean isMuted(int key, BitSet ticks) {
         if (ticks.isEmpty()) return mutedEmpty.contains(memoryKey(key));
@@ -99,7 +96,6 @@ class DrumMode implements Mode {
     private void clamp(List<Integer> items) {
         if (firstItem >= items.size()) firstItem = 0;
         if (selected < firstItem || selected >= firstItem + Model.SIZE) selected = firstItem;
-        if (bar >= DrumGrid.MAX_BARS) bar = 0;
     }
 
     @Override
@@ -108,8 +104,8 @@ class DrumMode implements Mode {
         clamp(items);
         if (row >= STEP_ROWS) {
             Integer key = item(items, selected - firstItem);
-            int step = bar * STEPS + (row - STEP_ROWS) * Model.SIZE + col;
-            if (key != null) model.withClip(model.drumClip, 4, () -> toggleStep(key, step));
+            int step = (row - STEP_ROWS) * Model.SIZE + col;
+            if (key != null) pattern.edit(() -> toggleStep(key, step));
             return;
         }
         Integer key = item(items, col);
@@ -120,35 +116,29 @@ class DrumMode implements Mode {
             // The first press only selects, so that looking at an item never moves it
             selected = firstItem + col;
             model.say(name(key));
-        } else if (model.hasClip(model.drumClip)) {
+        } else if (pattern.exists()) {
             setOffset(key, row - 1);
         }
     }
 
     private void toggleStep(int key, int step) {
-        int length = length();
-        if (step * DrumGrid.TICKS_PER_STEP >= length) return;
+        int length = pattern.ticks(), perStep = pattern.ticksPerStep();
         BitSet ticks = notes(key);
         int offset = offset(key, ticks);
         boolean found = false;
         for (int t = ticks.nextSetBit(0); t >= 0; t = ticks.nextSetBit(t + 1)) {
-            if (DrumGrid.step(t, offset, length) == step) {
+            if (DrumGrid.step(t, offset, length, perStep) == step) {
                 clip().clearStep(0, t, key);
                 found = true;
             }
         }
         if (found) return;
         boolean muted = isMuted(key, ticks);
-        write(key, DrumGrid.tick(step, offset, length), VELOCITY / 127.0, DrumGrid.TICKS_PER_STEP * DrumGrid.TICK_BEATS, muted);
-    }
-
-    private void write(int key, int tick, double velocity, double duration, boolean muted) {
-        clip().setStep(0, tick, key, (int) Math.round(velocity * 127), duration);
-        if (muted) model.whenReady(() -> Model.hasNote(clip(), tick, key), () -> clip().getStep(0, tick, key).setIsMuted(true), 10);
+        pattern.write(DrumGrid.tick(step, offset, length, perStep), key, VELOCITY / 127.0, pattern.stepBeats(), muted);
     }
 
     private void toggleMute(int key) {
-        if (!model.hasClip(model.drumClip)) return;
+        if (!pattern.exists()) return;
         BitSet ticks = notes(key);
         boolean muted = !isMuted(key, ticks);
         if (muted) mutedEmpty.add(memoryKey(key)); else mutedEmpty.remove(memoryKey(key));
@@ -157,60 +147,40 @@ class DrumMode implements Mode {
     }
 
     private void setOffset(int key, int row) {
-        int length = length();
+        int length = pattern.ticks(), perStep = pattern.ticksPerStep();
         BitSet ticks = notes(key);
         int target = DrumGrid.OFFSETS[row];
         List<Runnable> rewrites = new ArrayList<>();
-        for (DrumGrid.Move move : DrumGrid.shift(ticks, target - offset(key, ticks), length)) {
+        for (DrumGrid.Move move : DrumGrid.shift(ticks, target - offset(key, ticks), length, perStep)) {
             if (move.rewrite()) {
                 NoteStep note = clip().getStep(0, move.from(), key);
                 double velocity = note.velocity(), duration = note.duration();
                 boolean muted = note.isMuted();
                 clip().clearStep(0, move.from(), key);
-                rewrites.add(() -> write(key, move.to(), velocity, duration, muted));
+                rewrites.add(() -> pattern.write(move.to(), key, velocity, duration, muted));
             } else {
                 clip().moveStep(0, move.from(), key, move.to() - move.from(), 0);
             }
         }
         rewrites.forEach(Runnable::run);
         model.memory.put(memoryKey(key), target);
-        model.say(name(key) + ": offset " + DrumGrid.OFFSET_NAMES[row]);
+        model.say(name(key) + ": offset " + (pattern.stepBeats() < 0.25 ? DrumGrid.SHORT_NAMES : DrumGrid.OFFSET_NAMES)[row]);
     }
 
+    /** Six step lengths, then the next eight items; the last arrow plays or stops the clip. */
     @Override
     public void side(int row) {
-        List<Integer> items = items();
-        if (row < DrumGrid.MAX_BARS) {
-            if (row < bars()) bar = row;
-        } else if (row == 4) {
-            if (firstItem > 0) selected = firstItem = firstItem - Model.SIZE;
-        } else if (row == 5) {
-            if (firstItem + Model.SIZE < items.size()) selected = firstItem = firstItem + Model.SIZE;
-        } else if (row == 6) {
-            model.togglePlay();
-        }
-    }
-
-    /** With shift, the first four arrows set the length of the clip in bars. */
-    @Override
-    public void shiftSide(int row) {
-        if (row >= DrumGrid.MAX_BARS) {
-            side(row);
-            return;
-        }
-        model.withClip(model.drumClip, 4, () -> {
-            double beats = (row + 1) * DrumGrid.TICKS_PER_BAR * DrumGrid.TICK_BEATS;
-            model.drumClip.getLoopLength().set(beats);
-            bar = Math.min(bar, row);
-            model.say("Clip length: " + (row + 1) + (row == 0 ? " bar" : " bars"));
-        });
+        if (row < pattern.choices) pattern.setLength(row, key -> offset(key, notes(key)));
+        else if (row == 6) selected = firstItem = firstItem + Model.SIZE < items().size() ? firstItem + Model.SIZE : 0;
+        else model.togglePlay();
     }
 
     @Override
     public void render(Surface surface) {
         List<Integer> items = items();
         clamp(items);
-        boolean hasClip = model.hasClip(model.drumClip);
+        boolean hasClip = pattern.exists();
+        pattern.look();
         for (int col = 0; col < Model.SIZE; col++) {
             Integer key = item(items, col);
             if (key == null) continue;
@@ -223,31 +193,24 @@ class DrumMode implements Mode {
                 surface.pad(row + 1, col, current ? color(key, isSelected ? 1 : 0.3) : isSelected ? Led.GREY : Led.OFF);
             }
         }
-        if (hasClip) bar = Math.min(bar, bars() - 1);
         Integer key = item(items, selected - firstItem);
         if (key != null) renderSteps(surface, key, hasClip);
 
-        for (int row = 0; row < DrumGrid.MAX_BARS; row++) {
-            if (row < (hasClip ? bars() : 1)) surface.side(row, row == bar ? Led.WHITE : Led.GREY);
-        }
-        if (firstItem > 0) surface.side(4, Led.BLUE);
-        if (firstItem + Model.SIZE < items.size()) surface.side(5, Led.BLUE);
-        if (hasClip) surface.side(6, Model.slot(model.slots, model.scene()).isPlaying().get() ? Led.GREEN : Led.DIM_GREEN);
+        pattern.renderLengths(surface);
+        if (items.size() > Model.SIZE) surface.side(6, Led.BLUE);
+        if (hasClip) surface.side(7, Model.slot(model.slots, model.scene()).isPlaying().get() ? Led.GREEN : Led.DIM_GREEN);
     }
 
     private void renderSteps(Surface surface, int key, boolean hasClip) {
-        int length = hasClip ? length() : DrumGrid.TICKS_PER_BAR;
         BitSet ticks = hasClip ? notes(key) : new BitSet();
-        int offset = offset(key, ticks);
-        BitSet steps = new BitSet();
-        for (int t = ticks.nextSetBit(0); t >= 0; t = ticks.nextSetBit(t + 1)) steps.set(DrumGrid.step(t, offset, length));
-        int playing = hasClip ? model.drumClip.playingStep().get() : -1;
-        for (int i = 0; i < STEPS; i++) {
-            int step = bar * STEPS + i;
-            if (step * DrumGrid.TICKS_PER_STEP >= length) break;
-            Led led = steps.get(step) ? color(key, 1) : i % 4 == 0 ? Led.GREY : Led.rgb(4, 4, 4);
-            if (playing >= 0 && playing / DrumGrid.TICKS_PER_STEP == step) led = steps.get(step) ? Led.WHITE : Led.DIM_GREEN;
-            surface.pad(STEP_ROWS + i / Model.SIZE, i % Model.SIZE, led);
+        int offset = offset(key, ticks), length = pattern.ticks(), perStep = pattern.ticksPerStep();
+        BitSet on = new BitSet();
+        for (int t = ticks.nextSetBit(0); t >= 0; t = ticks.nextSetBit(t + 1)) on.set(DrumGrid.step(t, offset, length, perStep));
+        int playing = pattern.playingStep();
+        for (int step = 0; step < STEPS; step++) {
+            Led led = on.get(step) ? color(key, 1) : step % 4 == 0 ? Led.GREY : Led.rgb(4, 4, 4);
+            if (step == playing) led = on.get(step) ? Led.WHITE : Led.DIM_GREEN;
+            surface.pad(STEP_ROWS + step / Model.SIZE, step % Model.SIZE, led);
         }
     }
 

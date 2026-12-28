@@ -137,7 +137,7 @@ with a Drum Machine have no key, so they are left alone.
 - Offsets and step lengths are saved in the Bitwig project, by track name and scene. After a rename, notes stay
   as they are, but an offset of 1/16 is then shown as plain steps.
 - Undo in Bitwig works on everything the Launchpad writes.
-- Limits: 64 tracks, 256 scenes, Only notes on MIDI channel 1 are shown.
+- Limits: 64 tracks, 256 scenes. Only notes on MIDI channel 1 are shown.
 
 ## Build
 

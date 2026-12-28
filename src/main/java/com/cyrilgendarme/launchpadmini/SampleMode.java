@@ -32,6 +32,7 @@ class SampleMode implements Mode {
         int position = model.findTrack(TRACK);
         if (position >= 0) model.selectTrack(position);
         else model.say("Press a sample pad to create the \"" + TRACK + "\" track");
+        model.showEditorWhen(this::ready, model.sampleClip);
     }
 
     private boolean ready() { return model.track.exists().get() && TRACK.equalsIgnoreCase(model.track.name().get().trim()); }

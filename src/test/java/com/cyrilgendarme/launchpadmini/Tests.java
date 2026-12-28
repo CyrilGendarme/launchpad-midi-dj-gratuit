@@ -44,6 +44,7 @@ public class Tests {
         tests.put("drum step length stretches the pattern", t -> t.drumStretch());
         tests.put("every note survives every step length", t -> t.stretchRandom());
         tests.put("notes between steps are kept in place", t -> t.keepInPlace());
+        tests.put("Drums and User open the drum editor", t -> t.drumEditor());
         tests.put("looking at a clip changes nothing", t -> t.lookOnly());
         tests.put("drums offset by an earlier version stay as they were", t -> t.oldOffsets());
         tests.put("drum launch and stop", t -> t.drumLaunch());
@@ -587,6 +588,34 @@ public class Tests {
         side(4);
         same(8.0, bitwig.values.get(DRUM_CLIP + ".getLoopLength"));
         same(notes, bitwig.notes.get(36));
+    }
+
+    private void drumEditor() {
+        String show = "host.createApplication.action:show_pattern_editor_mode.invoke[]";
+        drums();
+        bitwig.run(3000); // the button opens the clip, then the drum editor
+        called(DRUM_CLIP + ".showInEditor[]");
+        require(bitwig.calls.lastIndexOf(show) > bitwig.calls.lastIndexOf(DRUM_CLIP + ".showInEditor[]"), "drum editor last");
+        bitwig.calls.clear();
+        side(5); // and so does a step length
+        bitwig.run(3000);
+        called(DRUM_CLIP + ".showInEditor[]");
+        called(show);
+        bitwig.calls.clear();
+        press(Surface.DRUMS);
+        press(Surface.SESSION); // left at once: nothing opens
+        bitwig.run(3000);
+        notCalled("showInEditor");
+        notCalled(show);
+        bitwig.set(SLOTS + "[0].hasContent", false);
+        press(Surface.DRUMS); // no clip to show
+        bitwig.run(3000);
+        notCalled("showInEditor");
+        notCalled(show);
+        samplesMode();
+        bitwig.run(3000);
+        called(SAMPLE_CLIP + ".showInEditor[]");
+        called(show);
     }
 
     private void lookOnly() {

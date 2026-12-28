@@ -14,6 +14,10 @@ class Model {
     final ControllerHost host;
     final Application application;
     final Transport transport;
+    /** Bitwig's "Show Drum/Hybrid Editor" command: chosen again, it stays there. Null if this Bitwig has none. */
+    private final Action drumEditor;
+    /** Changes with each request to show the editor, which ends the one before. */
+    private int showing;
     /** The 8 tracks and 8 scenes on the Launchpad. */
     final TrackBank window;
     /** Every track, to find one by name or select one. */
@@ -45,6 +49,7 @@ class Model {
         this.host = host;
         application = host.createApplication();
         application.panelLayout().markInterested();
+        drumEditor = application.getAction("show_pattern_editor_mode");
         transport = host.createTransport();
         transport.isPlaying().markInterested();
 
@@ -325,6 +330,32 @@ class Model {
         if (!slot(slots, scene).hasContent().get()) return;
         if (slot(slots, scene).isPlaying().get()) track.stop(); else slots.launch(scene);
     }
+
+    /** Opens the selected clip in Bitwig's drum/hybrid editor, rather than the piano roll. An open panel stays open. */
+    void showEditor(PinnableCursorClip clip) {
+        int current = ++showing;
+        clip.showInEditor();
+        if (drumEditor == null) return;
+        // The command acts on the open editor, which may take a moment to open
+        for (int delay : new int[] {100, 400}) {
+            host.scheduleTask(() -> { if (current == showing) drumEditor.invoke(); }, delay);
+        }
+    }
+
+    /** The same once Bitwig has selected the track, if there is a clip. Gives up after two seconds. */
+    void showEditorWhen(java.util.function.BooleanSupplier ready, PinnableCursorClip clip) {
+        showEditorWhen(ready, clip, ++showing, 8);
+    }
+
+    private void showEditorWhen(java.util.function.BooleanSupplier ready, PinnableCursorClip clip, int current, int tries) {
+        host.scheduleTask(() -> {
+            if (current != showing) return;
+            if (ready.getAsBoolean() && hasClip(clip)) showEditor(clip);
+            else if (tries > 1) showEditorWhen(ready, clip, current, tries - 1);
+        }, 250);
+    }
+
+    void cancelEditor() { showing++; }
 
     // Drum pads
 

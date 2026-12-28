@@ -93,6 +93,7 @@ public class LaunchpadMiniExtension extends ControllerExtension {
 
     private void open(Mode next) {
         mode = next;
+        model.cancelEditor();
         mode.enter();
     }
 

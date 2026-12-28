@@ -104,8 +104,7 @@ class Pattern {
     void setLength(int to, IntUnaryOperator offsetOf) {
         if (to >= choices || busy) return;
         edit(() -> {
-            // Opens the clip in Bitwig's editor panel; an open panel stays open
-            clip.showInEditor();
+            model.showEditor(clip);
             int from = length();
             if (from != to) {
                 // Bitwig reports the new state a moment later: until then, another change would read the old one

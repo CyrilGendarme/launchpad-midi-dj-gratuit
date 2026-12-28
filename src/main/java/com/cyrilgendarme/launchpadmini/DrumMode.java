@@ -115,6 +115,7 @@ class DrumMode implements Mode {
             else model.createDrumTrack(TRACK, this::loadKit);
         }
         clamp(items());
+        model.showEditorWhen(() -> model.isDrumTrackSelected(SampleMode.TRACK), model.drumClip);
     }
 
     private void loadKit() {

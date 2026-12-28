@@ -99,6 +99,7 @@ class FakeBitwig {
                 case "createTrackBank" -> path + ".bank" + args[0];
                 case "createBitwigDeviceMatcher" -> path + ".matcher:" + args[0];
                 case "createDeviceBank" -> path + ".devices" + order++;
+                case "getAction" -> path + ".action:" + args[0];
                 case "createParameter" -> path + "." + args[0];
                 default -> path + "." + name;
             };

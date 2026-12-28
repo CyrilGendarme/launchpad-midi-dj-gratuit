@@ -47,6 +47,8 @@ public class Tests {
         tests.put("changing the view leaves the pattern alone", t -> t.drumViewsLookOnly());
         tests.put("a longer loop and back is the same pattern", t -> t.drumLoopAndBack());
         tests.put("Keys again switches key and volume", t -> t.keysAgain());
+        tests.put("volume of one drum", t -> t.drumVolume());
+        tests.put("long press sets the volume of one step", t -> t.stepVolume());
         tests.put("every note survives every step length", t -> t.stretchRandom());
         tests.put("notes between steps are kept in place", t -> t.keepInPlace());
         tests.put("Drums and User open the drum editor", t -> t.drumEditor());
@@ -671,9 +673,9 @@ public class Tests {
             pad(7, 0); // 32 steps
             pad(7, 0);
             for (int col = 0; col < 3; col++) {
-                pad(2, col);
+                if (col > 0) pad(2, col);
                 for (int s = 0; s < 32; s++) if (random.nextInt(3) == 0) pad(4 + s / 8, s % 8);
-                pad(1 + random.nextInt(3), col);
+                pad(random.nextBoolean() ? 1 : 3, col);
             }
             bitwig.run(2000);
             same(8.0, bitwig.values.get(LOOP));
@@ -708,6 +710,97 @@ public class Tests {
         same(8.0, bitwig.values.get(LOOP));
     }
 
+    /** Presses without releasing. */
+    private void hold(int row, int col) { midi(0x90, Surface.padIndex(row, col), 127); }
+    private void release(int row, int col) { midi(0x90, Surface.padIndex(row, col), 0); }
+
+    private void drumVolume() {
+        for (boolean longView : new boolean[] {false, true}) {
+            drums();
+            String volume = PADS + "[38].volume.value";
+            int stepRow = longView ? 4 : 6, zero = longView ? 2 : 3;
+            if (longView) press(Surface.DRUMS);
+            pad(zero, 1); // selects 38
+            pad(stepRow, 0);
+            bitwig.calls.clear();
+            pad(0, 1); // the mute pad still mutes
+            pad(0, 1);
+            notCalled("volume");
+            pad(zero, 1); // its lit pad, pressed again
+            lit(Surface.padIndex(0, 1), Led.pulse(Led.P_WHITE)); // second of the drums on the left
+            pad(0, 7);
+            require(Math.abs((Double) bitwig.values.get(volume) - 0.7937) < 0.0001, "0 dB");
+            lit(Surface.padIndex(0, 7), Led.GREEN);
+            lit(Surface.padIndex(7, 4), Led.FADER_GREEN);
+            pad(7, 4);
+            require(Math.abs((Double) bitwig.values.get(volume) - 0.2510) < 0.0001, "-30 dB");
+            lit(Surface.padIndex(6, 4), Led.OFF);
+            bitwig.calls.clear();
+            pad(0, 0); // leaves, and mutes nothing
+            require(bitwig.calls.stream().allMatch(c -> c.contains("showPopupNotification")), "only leaves: " + bitwig.calls);
+            require(!light(Surface.padIndex(zero, 1)).endsWith("00 00 00"), "the grid is back");
+            same(List.of(0.0), times(38));
+            pad(stepRow, 0); // still 38
+            same(List.of(), times(38));
+            pad(zero, 1);
+            press(Surface.SESSION);
+            press(Surface.DRUMS); // left by a mode button too
+            pad(stepRow, 7);
+            same(List.of(1.75), times(38));
+            pad(zero, 1);
+            bitwig.set(T + ".position", 4); // another track is selected on screen
+            lit(Surface.padIndex(0, 7), Led.OFF);
+        }
+    }
+
+    private void stepVolume() {
+        drums();
+        pad(6, 0);
+        pad(6, 1);
+        pad(1, 0); // -1/64: the first step sounds at the end
+        List<Double> before = times(36);
+        hold(6, 0);
+        same(before, times(36)); // nothing until the release
+        bitwig.run(300);
+        lit(Surface.padIndex(0, 7), Led.OFF);
+        bitwig.run(200);
+        lit(Surface.padIndex(0, 0), Led.pulse(Led.P_WHITE));
+        lit(Surface.padIndex(0, 7), Led.OFF); // velocity 100: level 25 of 32
+        lit(Surface.padIndex(7, 7), Led.YELLOW);
+        release(6, 0);
+        same(before, times(36));
+        pad(7, 5); // level 9
+        require(Math.abs(bitwig.notes.get(36).get(3.9375).velocity() - 36 / 127.) < 1e-9, "velocity 36, got " + bitwig.notes.get(36).get(3.9375).velocity() * 127);
+        require(Math.abs(bitwig.notes.get(36).get(0.1875).velocity() - 100 / 127.) < 1e-9, "the other step is untouched");
+        lit(Surface.padIndex(7, 5), Led.YELLOW);
+        pad(0, 7);
+        same(1.0, bitwig.notes.get(36).get(3.9375).velocity());
+        notCalled("volume");
+        pad(7, 0); // leaves: no step added
+        same(before, times(36));
+        pad(6, 1); // a short press still deletes
+        same(List.of(3.9375), times(36));
+        hold(7, 0); // an empty step: added at once, held for its volume
+        same(List.of(1.9375, 3.9375), times(36));
+        bitwig.run(500);
+        release(7, 0);
+        same(List.of(1.9375, 3.9375), times(36));
+        lit(Surface.padIndex(2, 0), Led.pulse(Led.P_WHITE)); // step 9, on the third line of four
+        pad(0, 0);
+        hold(7, 0); // held while leaving the mode: nothing deleted, no fader later
+        press(Surface.SESSION);
+        press(Surface.DRUMS);
+        bitwig.run(500);
+        release(7, 0);
+        same(List.of(1.9375, 3.9375), times(36));
+        require(!light(Surface.padIndex(1, 0)).endsWith("00 00 00"), "no fader");
+        hold(6, 0);
+        hold(7, 0); // two steps pressed together: both deleted
+        release(6, 0);
+        release(7, 0);
+        same(List.of(), times(36));
+    }
+
     private void keysAgain() {
         start();
         selectable(3);
@@ -733,9 +826,10 @@ public class Tests {
             drums();
             int[] keys = {36, 38, 42};
             for (int col = 0; col < 3; col++) {
-                pad(3, col);
+                if (col > 0) pad(3, col);
                 for (int s = 0; s < 16; s++) if (random.nextInt(3) == 0) pad(6 + s / 8, s % 8);
-                pad(1 + random.nextInt(5), col);
+                int offset = random.nextInt(5);
+                if (offset != 2) pad(1 + offset, col);
             }
             List<List<Double>> before = new ArrayList<>();
             for (int key : keys) before.add(times(key));

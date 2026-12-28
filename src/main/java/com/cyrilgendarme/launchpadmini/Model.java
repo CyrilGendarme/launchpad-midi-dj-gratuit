@@ -109,6 +109,7 @@ class Model {
             pad.exists().markInterested();
             pad.name().markInterested();
             pad.color().markInterested();
+            pad.volume().value().markInterested();
         }
 
         drumClip = clip("LAUNCHPAD_MINI_DJ_DRUM_CLIP", DrumMode.MAX_STEPS * DrumGrid.ticksPerStep(1));

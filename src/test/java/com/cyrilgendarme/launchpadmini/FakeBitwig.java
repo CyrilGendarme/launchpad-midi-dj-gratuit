@@ -153,6 +153,7 @@ class FakeBitwig {
                     case "velocity" -> note.velocity();
                     case "duration" -> note.duration();
                     case "isMuted" -> note != null && note.muted();
+                    case "setVelocity" -> { notes.get(key).put(at(path, x, key), new Note((Double) args[0], note.duration(), note.muted())); yield null; }
                     case "setIsMuted" -> { notes.get(key).put(at(path, x, key), new Note(note.velocity(), note.duration(), (Boolean) args[0])); yield null; }
                     default -> throw new IllegalStateException(method.getName());
                 };

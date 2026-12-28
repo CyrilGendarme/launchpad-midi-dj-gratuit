@@ -58,16 +58,18 @@ public class LaunchpadMiniExtension extends ControllerExtension {
         } else if (pressed && status == 0xB0) {
             shiftUsed = true;
             button(number);
-        } else if (pressed && status == 0x90 && number >= 11 && number <= 88 && number % 10 >= 1 && number % 10 <= 8) {
+        } else if (pressed && status == 0x90 && isPad(number)) {
             shiftUsed = true;
             int row = 8 - number / 10, col = number % 10 - 1;
             pressedIn = mode;
             if (shift) mode.shiftPad(row, col); else mode.pad(row, col);
-        } else if (!pressed && status == 0x90 && pressedIn != null) {
-            pressedIn.release();
+        } else if (!pressed && status == 0x90 && isPad(number) && pressedIn != null) {
+            pressedIn.release(8 - number / 10, number % 10 - 1);
         }
         ((ControllerHost) getHost()).requestFlush();
     }
+
+    private static boolean isPad(int number) { return number >= 11 && number <= 88 && number % 10 >= 1 && number % 10 <= 8; }
 
     /** Alone, the shift button is the arrow of the last row: it acts when released. */
     private void shift(boolean pressed) {

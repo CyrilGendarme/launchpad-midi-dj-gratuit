@@ -91,9 +91,17 @@ first. If you then move to another instrument with the arrows, the columns are t
 - **Mute** acts on the item in this clip only (green: on, red: muted), and selects it.
 - **Offset** moves the item by a fraction of a bar: 1/64 and 1/128 are about 30 and 15 ms at 126 BPM.
 - **Steps** are those of the selected item.
+- **Volume of a drum:** press the lit offset pad of the drum that is already selected. The four right columns become a
+  green fader for its volume in the Drum Machine: 32 steps, from -30 dB to 0 dB.
+- **Volume of one step:** hold a step for 0.4 s. The fader is yellow and sets the velocity of that step only, from 4 to
+  127. Holding an empty step adds it first. How much quieter a step gets depends on the instrument: Bitwig's drum
+  devices have a Velocity Sensitivity setting for it, at 50 % in this kit but only 20 % for the two hats and the ride.
+- While a fader is shown, the four left columns show the drums, or the steps in lines of four. The one being set pulses.
+  Pressing any of them only goes back to the grid.
 
 - One press on an offset pad selects the item and sets its offset. To select it without moving it, press its lit
   pad, which is the offset it already has.
+- A step with a note is deleted when you release it, as holding it opens its volume.
 - The offset moves every note of the item. A note pushed before the start goes to the end of the loop.
 - Pressing a step in an empty slot creates a clip.
 - With steps of 1/32 beat, the offsets are one step and half a step.
@@ -219,7 +227,7 @@ Set `BITWIG_JAR` if Bitwig is not in its usual folder. On Windows, run the scrip
 |---|---|
 | `LaunchpadMiniExtension` | Buttons, arrows, choice of mode |
 | `Model` | Selected track, scene and clip in Bitwig |
-| `Surface`, `Led` | Lights |
+| `Surface`, `Led`, `Fader` | Lights |
 | `SessionMode`, `DrumMode`, `SampleMode`, `KeysMode` | The four modes |
 | `Pattern` | Steps, step length and loop of the selected clip |
 | `DrumGrid`, `VolumeSteps`, `StepLengths` | Offsets, volumes and step lengths |

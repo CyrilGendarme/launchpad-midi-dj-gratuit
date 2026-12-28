@@ -16,8 +16,6 @@ class KeysMode implements Mode {
     /** Changes with each press and release, which ends the repeats under way. */
     private int press;
     private final Model model;
-    /** First column of the volume, which fills from the bottom, column after column. */
-    private static final int VOLUME = 4;
     private boolean volumeView;
     /** Shifts pressed while Bitwig is still adding the device, by position of the track. */
     private final Map<Integer, Integer> waiting = new HashMap<>();
@@ -84,17 +82,15 @@ class KeysMode implements Mode {
     private void volumePad(int row, int col) {
         if (col == 0) {
             if (Model.track(model.window, row).exists().get()) model.selectPlaying(row);
-        } else if (col >= VOLUME && model.track.exists().get()) {
-            int step = step(row, col);
+        } else if (col >= Fader.FIRST_COLUMN && model.track.exists().get()) {
+            int step = Fader.level(row, col);
             model.track.volume().value().setImmediately(VolumeSteps.value(step));
             model.say(model.track.name().get() + ": " + VolumeSteps.name(step));
         }
     }
 
-    private static int step(int row, int col) { return (col - VOLUME) * Model.SIZE + Model.SIZE - 1 - row; }
-
     @Override
-    public void release() { press++; }
+    public void release(int row, int col) { press++; }
 
     private void repeat(int row, int col, int position, int current, int delay) {
         model.host.scheduleTask(() -> {
@@ -155,23 +151,13 @@ class KeysMode implements Mode {
             if (volumeView) surface.pad(row, 0, selected ? Led.WHITE : color(track));
             else renderKey(surface, row, track, selected);
         }
-        if (volumeView && model.track.exists().get()) renderVolume(surface);
+        if (volumeView && model.track.exists().get()) Fader.render(surface, VolumeSteps.closest(model.track.volume().value().get()), Led.GREEN, Led.FADER_GREEN);
     }
 
     /** Colour of the track, brighter when it plays. */
     private static Led color(Track track) {
         ColorValue color = track.color();
         return Led.of(color.red(), color.green(), color.blue(), track.isStopped().get() ? 0.12 : 0.6);
-    }
-
-    private void renderVolume(Surface surface) {
-        int closest = VolumeSteps.closest(model.track.volume().value().get());
-        for (int row = 0; row < Model.SIZE; row++) {
-            for (int col = VOLUME; col < Model.SIZE; col++) {
-                int step = step(row, col);
-                if (step <= closest) surface.pad(row, col, step == closest ? Led.GREEN : Led.rgb(0, 40, 4));
-            }
-        }
     }
 
     private void renderKey(Surface surface, int row, Track track, boolean selected) {

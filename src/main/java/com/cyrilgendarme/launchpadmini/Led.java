@@ -9,6 +9,8 @@ public record Led(int type, int a, int b, int c) {
     public static final Led GREY = rgb(12, 12, 12);
     public static final Led GREEN = rgb(0, 110, 10);
     public static final Led DIM_GREEN = rgb(0, 14, 1);
+    public static final Led FADER_GREEN = rgb(0, 40, 4);
+    public static final Led FADER_YELLOW = rgb(40, 28, 0);
     public static final Led RED = rgb(127, 0, 0);
     public static final Led DIM_RED = rgb(16, 0, 0);
     public static final Led ORANGE = rgb(127, 45, 0);

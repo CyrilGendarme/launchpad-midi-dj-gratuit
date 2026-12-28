@@ -41,6 +41,7 @@ public class Tests {
         tests.put("a stale clip is never written", t -> t.staleClip());
         tests.put("Drums selects the drum track", t -> t.drumTrackFound());
         tests.put("Drums adds one track when there is none", t -> t.drumTrackCreated());
+        tests.put("Shift + Drums adds a kit and leaves the others alone", t -> t.drumTrackAdded());
         tests.put("drum step length stretches the pattern", t -> t.drumStretch());
         tests.put("every note survives every step length", t -> t.stretchRandom());
         tests.put("notes between steps are kept in place", t -> t.keepInPlace());
@@ -435,6 +436,33 @@ public class Tests {
         same(8L, bitwig.calls.stream().filter(c -> c.startsWith(PADS) && c.contains("insertBitwigDevice")).count());
         called(PADS + "[36].insertionPoint.insertBitwigDevice[32a4c607-039a-4998-be9c-578468f25454]");
     }
+
+    private void drumTrackAdded() {
+        start();
+        bitwig.set(T + ".name", "Drums");
+        bitwig.set(ALL + "[0].exists", true);
+        bitwig.set(ALL + "[0].name", "Drums");
+        bitwig.set(ALL + "[0].trackType", "Instrument");
+        machine(ALL + "[0]");
+        drumMachine(); // the old kit, selected
+        bitwig.reaction = call -> {
+            if (call.contains("createInstrumentTrack")) {
+                bitwig.set(ALL + "[1].exists", true);
+                bitwig.set(ALL + "[1].trackType", "Instrument");
+            }
+            if (call.startsWith(ALL + "[1].start")) bitwig.set(T + ".name", "Drums 2"); // the pads follow later
+        };
+        shifted(() -> press(Surface.DRUMS));
+        bitwig.run(1000);
+        called(ALL + "[1].name.set(Drums 2)");
+        require(bitwig.calls.stream().noneMatch(c -> c.startsWith(PADS)), "nothing goes in the old kit");
+        for (int key : new int[] {36, 38, 42}) bitwig.set(PADS + "[" + key + "].exists", false);
+        bitwig.run(1000);
+        for (int key = 36; key < 44; key++) called(PADS + "[" + key + "].insertionPoint.insertBitwigDevice[" + KIT_IDS.get(key - 36) + "]");
+        notCalled(ALL + "[0].");
+    }
+
+    private static final List<String> KIT_IDS = List.of("32a4c607-039a-4998-be9c-578468f25454", "5c147bc8-7b62-408b-b057-c4023c4e1adb", "3df67ed2-4d70-4a86-a966-14762e2aeea4", "94fc934e-a4ba-44f1-aaaa-ae30920fab17", "03ec3a24-b3c9-4ba4-b6dc-855178d60de7", "9412c72e-acec-4345-acd1-ff5dc20bc2a4", "e1be73d9-ba43-4011-91b7-2178bc4af5ea", "38f52e07-2339-491e-9dd4-8bf6a95c2dae");
 
     private void drumStretch() {
         drums();

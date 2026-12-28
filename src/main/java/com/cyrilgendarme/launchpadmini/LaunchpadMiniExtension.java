@@ -94,7 +94,7 @@ public class LaunchpadMiniExtension extends ControllerExtension {
     private void open(Mode next) {
         mode = next;
         model.cancelEditor();
-        mode.enter();
+        if (shift) mode.shiftEnter(); else mode.enter();
     }
 
     // Arrows: the selection moves the way the arrow points on screen, unless the mode uses them

@@ -5,7 +5,6 @@ import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -17,16 +16,16 @@ class DrumMode implements Mode {
     private static final int STEP_ROWS = 6, VELOCITY = 100, FIRST_KEY = 36;
     static final int STEPS = 16;
     private static final String TRACK = "Drums";
-    /** Bitwig's own drum instruments for a new track, by key: a set of eight, one per column. */
-    private static final Map<Integer, String> KIT = Map.of(
-            36, "32a4c607-039a-4998-be9c-578468f25454",  // v9 Kick
-            37, "f88c7dda-c8cd-456f-8bdf-ac25fa5bfea1",  // v9 Rimshot
-            38, "90600c24-04c5-412e-b978-6d3cef1522da",  // v9 Snare
-            39, "3df67ed2-4d70-4a86-a966-14762e2aeea4",  // v9 Clap
-            42, "5c147bc8-7b62-408b-b057-c4023c4e1adb",  // v9 Hat Closed
-            45, "60f69854-fda1-4538-9ff1-c1553ea25224",  // v9 Tom
-            46, "94fc934e-a4ba-44f1-aaaa-ae30920fab17",  // v9 Hat Open
-            49, "84bd7819-2007-46e0-b930-b4dacff1974a"); // v9 Crash
+    /** Bitwig's own drum instruments for a new track, one per column: minimal house, from the most used to the least. */
+    private static final List<String> KIT = List.of(
+            "32a4c607-039a-4998-be9c-578468f25454", // v9 Kick
+            "5c147bc8-7b62-408b-b057-c4023c4e1adb", // v9 Hat Closed
+            "3df67ed2-4d70-4a86-a966-14762e2aeea4", // v9 Clap
+            "94fc934e-a4ba-44f1-aaaa-ae30920fab17", // v9 Hat Open
+            "03ec3a24-b3c9-4ba4-b6dc-855178d60de7", // v8 Maracas, as a shaker
+            "9412c72e-acec-4345-acd1-ff5dc20bc2a4", // v8 Rimshot
+            "e1be73d9-ba43-4011-91b7-2178bc4af5ea", // v8 Tom, as low percussion
+            "38f52e07-2339-491e-9dd4-8bf6a95c2dae"); // v9 Ride
     private final Model model;
     private final Pattern pattern;
     /** First item shown, selected item: places in the list of items. */
@@ -118,9 +117,18 @@ class DrumMode implements Mode {
         model.showEditorWhen(() -> model.isDrumTrackSelected(SampleMode.TRACK), model.drumClip);
     }
 
+    /** Adds a track with the kit, next to the ones there are. */
+    @Override
+    public void shiftEnter() {
+        String name = TRACK;
+        for (int i = 2; model.findTrack(name) >= 0; i++) name = TRACK + " " + i;
+        model.createDrumTrack(name, this::loadKit);
+        firstItem = selected = 0;
+    }
+
     private void loadKit() {
-        KIT.forEach((key, id) -> model.pad(key).insertionPoint().insertBitwigDevice(UUID.fromString(id)));
-        model.say("\"" + TRACK + "\" track ready");
+        for (int i = 0; i < KIT.size(); i++) model.pad(FIRST_KEY + i).insertionPoint().insertBitwigDevice(UUID.fromString(KIT.get(i)));
+        model.say("\"" + model.track.name().get() + "\" track ready");
     }
 
     private void clamp(List<Integer> items) {

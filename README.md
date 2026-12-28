@@ -62,8 +62,17 @@ Pressing **Drums** goes to your drum track:
 
 1. If the selected track has a Drum Machine, it stays there.
 2. Otherwise it selects the first track with one. The "Samples" track of the User mode does not count.
-3. If there is none, it adds a "Drums" track: a Drum Machine with Bitwig's v9 kick, rimshot, snare, clap,
-   closed hat, tom, open hat and crash.
+3. If there is none, it adds a "Drums" track with a minimal house kit.
+
+**Shift + Drums** adds another track with this kit, for example "Drums 2". The tracks you have are left alone.
+
+| Column | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
+|---|---|---|---|---|---|---|---|---|
+| Sound | Kick | Closed hat | Clap | Open hat | Shaker | Rimshot | Low percussion | Ride |
+| Bitwig device | v9 Kick | v9 Hat Closed | v9 Clap | v9 Hat Open | v8 Maracas | v8 Rimshot | v8 Tom | v9 Ride |
+
+The sounds go from C1 up, the most used on the left. This order is a matter of taste, not a measured ranking. The
+closed hat does not cut the open hat: set that in the Drum Machine if you want it.
 
 The mode edits the selected clip of the selected track. Each column is one item of its Drum Machine, lowest pad
 first. If you then move to another instrument with the arrows, the columns are the keys from C1 up.

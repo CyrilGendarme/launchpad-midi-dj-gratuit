@@ -246,8 +246,14 @@ class Model {
             created.name().set(name);
             selectTrack(position);
             created.startOfDeviceChainInsertionPoint().insertBitwigDevice(DRUM_MACHINE);
-            whenReady(() -> name.equals(track.name().get()) && drums.hasDrumPads().get(), whenCreated, 40);
+            // Its Drum Machine is empty: until then, the pads are still those of the track before
+            whenReady(() -> name.equals(track.name().get()) && drums.hasDrumPads().get() && !hasFilledPad(), whenCreated, 40);
         }, 20);
+    }
+
+    private boolean hasFilledPad() {
+        for (int i = 0; i < KEYS; i++) if (pad(drumPads, i).exists().get()) return true;
+        return false;
     }
 
     private int instrumentTracks() {

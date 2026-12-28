@@ -3,6 +3,8 @@ package com.cyrilgendarme.launchpadmini;
 /** What the grid and the arrow column do, and the lights they show. */
 interface Mode {
     default void enter() {}
+    /** Mode button pressed while the bottom right button is held. */
+    default void shiftEnter() { enter(); }
     void pad(int row, int col);
     default void release() {}
     /** Pad pressed while the bottom right button is held. */

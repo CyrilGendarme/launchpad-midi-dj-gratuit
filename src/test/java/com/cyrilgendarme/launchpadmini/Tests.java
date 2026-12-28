@@ -355,6 +355,14 @@ public class Tests {
         require(bitwig.notes.get(36).values().stream().noneMatch(FakeBitwig.Note::muted), "all unmuted");
         pad(0, 2); // no note yet
         lit(Surface.padIndex(0, 2), Led.RED);
+        pad(6, 1); // muting selected it: the steps are those of 42
+        same(Set.of(8), notes(DRUM_CLIP, 42));
+        pad(0, 0); // muting, then unmuting, selects too
+        pad(3, 2);
+        pad(0, 0);
+        pad(6, 7);
+        require(notes(DRUM_CLIP, 36).contains(56), "36 selected");
+        same(Set.of(8), notes(DRUM_CLIP, 42));
     }
 
     private void drumNewClip() {

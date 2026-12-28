@@ -140,6 +140,7 @@ class DrumMode implements Mode {
         Integer key = item(items, col);
         if (key == null) return;
         if (row == 0) {
+            selected = firstItem + col;
             toggleMute(key);
         } else {
             // The lit pad is the current offset: pressing it selects the item and moves nothing

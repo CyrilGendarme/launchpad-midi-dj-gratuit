@@ -70,7 +70,7 @@ first. If you then move to another instrument with the arrows, the columns are t
 
 | Row | Action |
 |---|---|
-| 1 | Mute or unmute the item in this clip only (green: on, red: muted) |
+| 1 | Mute or unmute the item in this clip only (green: on, red: muted), and select it |
 | 2 to 6 | Offset of the item: -1/64, -1/128, 0, +1/128, +1/64 of a bar (about 30 and 15 ms at 126 BPM) |
 | 7 and 8 | 16 steps of the selected item |
 

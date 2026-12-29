@@ -29,6 +29,20 @@ class FakeBitwig {
         return time != null && time < (x + 1) * size - 1e-9 ? time : null;
     }
 
+    /** While frozen, reading the notes gives those of that moment, as Bitwig reports changes a little later. */
+    private Map<Integer, Set<Double>> frozen;
+    void freeze() {
+        frozen = new HashMap<>();
+        notes.forEach((key, all) -> frozen.put(key, new TreeSet<>(all.keySet())));
+    }
+    void unfreeze() { frozen = null; }
+
+    private boolean reported(String clip, int x, int key) {
+        if (frozen == null) return at(clip, x, key) != null;
+        double size = stepSizes.getOrDefault(clip, 0.25);
+        return frozen.getOrDefault(key, Set.of()).stream().anyMatch(t -> t >= x * size - 1e-9 && t < (x + 1) * size - 1e-9);
+    }
+
     Note note(String clip, int x, int key) { return at(clip, x, key) == null ? null : notes.get(key).get(at(clip, x, key)); }
     /** Called with each logged call, to react as Bitwig would. */
     java.util.function.Consumer<String> reaction = call -> {};
@@ -149,7 +163,7 @@ class FakeBitwig {
             return Proxy.newProxyInstance(NoteStep.class.getClassLoader(), new Class<?>[] {NoteStep.class}, (p, method, args) -> {
                 Note note = note(path, x, key);
                 return switch (method.getName()) {
-                    case "state" -> method.getReturnType().getEnumConstants()[note == null ? empty(method) : on(method)];
+                    case "state" -> method.getReturnType().getEnumConstants()[!reported(path, x, key) ? empty(method) : on(method)];
                     case "velocity" -> note.velocity();
                     case "duration" -> note.duration();
                     case "isMuted" -> note != null && note.muted();

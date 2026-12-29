@@ -35,7 +35,9 @@ public class Tests {
         tests.put("drum steps", t -> t.drumSteps());
         tests.put("drum offset", t -> t.drumOffset());
         tests.put("drum offset with all steps filled", t -> t.drumOffsetFull());
-        tests.put("one press sets the offset of another drum", t -> t.drumOffsetOnePress());
+        tests.put("an offset pad moves and selects another drum", t -> t.drumOffsetOther());
+        tests.put("fast presses on the offsets all count", t -> t.drumOffsetFast());
+        tests.put("reset brings loose notes to the steps", t -> t.drumReset());
         tests.put("drum mute", t -> t.drumMute());
         tests.put("drum step in an empty slot creates the clip", t -> t.drumNewClip());
         tests.put("a stale clip is never written", t -> t.staleClip());
@@ -43,8 +45,8 @@ public class Tests {
         tests.put("Drums adds one track when there is none", t -> t.drumTrackCreated());
         tests.put("Shift + Drums adds a kit and leaves the others alone", t -> t.drumTrackAdded());
         tests.put("drum step length stretches the pattern", t -> t.drumStretch());
-        tests.put("Drums again shows 32 steps", t -> t.drumLongView());
-        tests.put("changing the view leaves the pattern alone", t -> t.drumViewsLookOnly());
+        tests.put("a new drum pattern has 32 steps", t -> t.drumLong());
+        tests.put("a pattern of 16 steps grows when asked", t -> t.drumShort());
         tests.put("a longer loop and back is the same pattern", t -> t.drumLoopAndBack());
         tests.put("Keys again switches key and volume", t -> t.keysAgain());
         tests.put("volume of one drum", t -> t.drumVolume());
@@ -203,15 +205,29 @@ public class Tests {
     private void offsets() {
         BitSet even = new BitSet(), odd = new BitSet();
         even.set(4); even.set(8); odd.set(3); odd.set(9);
-        same(0, DrumGrid.offset(null, new BitSet(), 2));
-        same(-2, DrumGrid.offset(-2, even, 2));
-        same(0, DrumGrid.offset(1, even, 2));
+        same(0, DrumGrid.offset(null, new BitSet(), 8));
         same(1, DrumGrid.offset(null, odd, 2));
         same(-1, DrumGrid.offset(-1, odd, 2));
-        same(1, DrumGrid.offset(2, odd, 2));
-        for (int offset = -2; offset <= 2; offset++) for (int s = 0; s < 16; s++) for (int per : new int[] {2, 4, 8, 16, 32}) {
-            same(s, DrumGrid.step(DrumGrid.tick(s, offset, 16 * per, per), offset, 16 * per, per));
-            if (per > 2) { BitSet one = new BitSet(); one.set(DrumGrid.tick(s, offset, 16 * per, per)); if (per >= 8) same(offset, DrumGrid.offset(null, one, per)); }
+        same(1, DrumGrid.offset(5, odd, 2)); // short steps limit it
+        same(0, DrumGrid.offset(2, even, 2));
+        same(-3, DrumGrid.offset(-3, new BitSet(), 8));
+        same(3, DrumGrid.offset(3, even, 8)); // notes not all as far from their step: the saved one
+        same(0, DrumGrid.offset(null, even, 8));
+        for (int per : new int[] {2, 4, 8, 16, 32}) for (int offset = 1 - per; offset < per; offset++) for (int s = 0; s < 16; s++) {
+            int tick = DrumGrid.tick(s, offset, 16 * per, per);
+            same(s, DrumGrid.step(tick, offset, 16 * per, per));
+            BitSet one = new BitSet();
+            one.set(tick);
+            same(offset, DrumGrid.offset(offset, one, per));
+            if (Math.abs(offset) < per / 2) same(offset, DrumGrid.offset(null, one, per));
+            same(Map.of(tick, s * per), DrumGrid.snap(one, offset, 16 * per, per));
+        }
+        Random random = new Random(4);
+        for (int run = 0; run < 5000; run++) {
+            BitSet ticks = new BitSet();
+            for (int t = 0; t < 128; t++) if (random.nextInt(1 + run % 9) == 0) ticks.set(t);
+            Map<Integer, Integer> places = DrumGrid.snap(ticks, random.nextInt(15) - 7, 128, 8);
+            same(ticks.cardinality(), new HashSet<>(places.values()).size()); // no note lost
         }
     }
 
@@ -296,87 +312,149 @@ public class Tests {
 
     private void drumSteps() {
         drums();
-        pad(6, 0);
-        pad(7, 1);
+        pad(4, 0);
+        pad(5, 1);
         same(Set.of(0, 72), notes(DRUM_CLIP, 36));
-        pad(6, 0);
+        pad(4, 0);
         same(Set.of(72), notes(DRUM_CLIP, 36));
-        pad(3, 1); // selects the second item, 38
-        pad(6, 2);
+        pad(2, 1); // selects the second item, 38
+        pad(4, 2);
         same(Set.of(16), notes(DRUM_CLIP, 38));
         lit(Surface.padIndex(0, 3), Led.OFF); // only three items
         lit(Surface.padIndex(0, 1), Led.GREEN);
         bitwig.set(DRUM_CLIP + ".playingStep", 18);
-        lit(Surface.padIndex(6, 2), Led.WHITE);
+        lit(Surface.padIndex(4, 2), Led.WHITE);
     }
 
     private void drumOffset() {
         drums();
-        pad(6, 0);
-        pad(6, 4);
-        pad(4, 0); // +1/128
+        pad(4, 0);
+        pad(4, 4);
+        String onStep = light(Surface.padIndex(2, 0));
+        pad(3, 0); // each press moves it a bit further
         same(List.of(0.03125, 1.03125), times(36));
-        pad(1, 0); // -1/64: the first step wraps to the end of the bar
-        same(List.of(0.9375, 3.9375), times(36));
-        pad(6, 1);
-        same(List.of(0.1875, 0.9375, 3.9375), times(36));
-        pad(6, 0);
-        same(List.of(0.1875, 0.9375), times(36));
+        lit(Surface.padIndex(2, 0), Led.GREY);
+        String little = light(Surface.padIndex(3, 0));
         pad(3, 0);
+        pad(3, 0);
+        same(List.of(0.09375, 1.09375), times(36));
+        require(!light(Surface.padIndex(3, 0)).equals(little), "brighter when further");
+        called("host.showPopupNotification[Pad 36: offset +3/128]");
+        pad(1, 0);
+        same(List.of(0.0625, 1.0625), times(36));
+        pad(2, 0); // back on the steps
+        same(List.of(0.0, 1.0), times(36));
+        lit(Surface.padIndex(2, 0), onStep);
+        pad(1, 0);
+        pad(1, 0); // the first step wraps to the end of the bar
+        same(List.of(0.9375, 3.9375), times(36));
+        pad(4, 1); // a new step gets the same offset
+        same(List.of(0.1875, 0.9375, 3.9375), times(36));
+        pad(4, 0);
+        same(List.of(0.1875, 0.9375), times(36));
+        pad(2, 0);
         same(List.of(0.25, 1.0), times(36));
         require(String.valueOf(bitwig.values.get("host.getDocumentState.getStringSetting")).contains("Beat|0|128|36=0"), "offset saved in the project");
+        for (int i = 0; i < 12; i++) pad(3, 0); // stops just before the next step
+        same(List.of(0.46875, 1.21875), times(36));
+        called("host.showPopupNotification[Pad 36: offset +7/128 (the furthest)]");
+        require(!light(Surface.padIndex(4, 1)).equals(light(Surface.padIndex(4, 2)).replace(String.format(" %02X ", Surface.padIndex(4, 2)), String.format(" %02X ", Surface.padIndex(4, 1)))), "still shown on step 2");
+        for (int i = 0; i < 20; i++) pad(1, 0);
+        same(List.of(0.03125, 0.78125), times(36));
     }
 
-    private void drumOffsetOnePress() {
+    private void drumOffsetOther() {
         drums();
-        pad(6, 1);
-        pad(3, 1); // 38, by its lit pad
-        pad(6, 2);
-        pad(3, 0); // back to 36
-        bitwig.calls.clear();
-        pad(4, 1); // 38 again: one press moves it by +1/128 and selects it
+        pad(4, 1);
+        pad(3, 1); // 38: selects it, though it has no note yet
+        pad(4, 2); // and its next notes have the offset
         same(Set.of(17), notes(DRUM_CLIP, 38));
         same(Set.of(8), notes(DRUM_CLIP, 36));
-        pad(3, 0);
-        bitwig.calls.clear();
-        pad(4, 1); // now its lit pad: selects, moves nothing
-        notCalled("Step[");
-        notCalled("getLoopLength.set");
+        pad(1, 0); // one press moves 36 and selects it
+        same(Set.of(7), notes(DRUM_CLIP, 36));
         same(Set.of(17), notes(DRUM_CLIP, 38));
-        pad(6, 0); // the steps are those of 38
-        same(Set.of(1, 17), notes(DRUM_CLIP, 38));
-        same(Set.of(8), notes(DRUM_CLIP, 36));
+        pad(4, 0);
+        same(Set.of(7, 127), notes(DRUM_CLIP, 36));
     }
 
     private void drumOffsetFull() {
         drums();
-        for (int s = 0; s < 16; s++) pad(6 + s / 8, s % 8);
-        pad(5, 0); // +1/64
+        for (int s = 0; s < 16; s++) pad(4 + s / 8, s % 8);
+        for (int i = 1; i <= 7; i++) {
+            pad(3, 0);
+            int offset = i;
+            same(16, notes(DRUM_CLIP, 36).size());
+            require(notes(DRUM_CLIP, 36).stream().allMatch(t -> t % 8 == offset), "all moved by " + i);
+        }
+        pad(2, 0);
         same(16, notes(DRUM_CLIP, 36).size());
-        pad(2, 0); // -1/128
-        same(16, notes(DRUM_CLIP, 36).size());
-        require(notes(DRUM_CLIP, 36).stream().allMatch(t -> t % 8 == 7), "all between the steps");
+        require(notes(DRUM_CLIP, 36).stream().allMatch(t -> t % 8 == 0), "all on the steps");
+    }
+
+    private void drumOffsetFast() {
+        drums();
+        pad(4, 0);
+        pad(4, 4);
+        bitwig.freeze(); // Bitwig has not reported the moved notes yet
+        pad(3, 0);
+        pad(3, 0);
+        pad(3, 0);
+        pad(3, 1); // another drum
+        bitwig.run(60);
+        same(List.of(0.03125, 1.03125), times(36));
+        bitwig.unfreeze();
+        bitwig.run(60);
+        same(List.of(0.09375, 1.09375), times(36));
+        pad(0, 0);
+        pad(0, 0); // selects 36 again
+        bitwig.freeze();
+        pad(4, 2); // a step just added moves with the others
+        pad(1, 0);
+        bitwig.run(60);
+        bitwig.unfreeze();
+        bitwig.run(60);
+        same(List.of(0.0625, 0.5625, 1.0625), times(36));
+        pad(4, 2);
+        pad(3, 0);
+        bitwig.freeze();
+        pad(3, 0);
+        pad(2, 0); // in the order of the presses
+        press(Surface.RIGHT); // another scene: the waiting press is not for it
+        bitwig.unfreeze();
+        bitwig.run(1000);
+        same(List.of(0.125, 1.125), times(36));
+    }
+
+    private void drumReset() {
+        drums();
+        FakeBitwig.Note note = new FakeBitwig.Note(0.5, 0.25, false);
+        // Played by hand: late, early, two for one step, and exactly on it
+        bitwig.notes.put(36, new TreeMap<>(Map.of(0.0625, note, 0.9375, note, 1.0, note, 2.0, note, 3.96875, note)));
+        pad(2, 0);
+        same(5, times(36).size());
+        for (double time : new double[] {0, 1, 2}) require(times(36).contains(time), "a note at " + time + " in " + times(36));
+        require(Math.abs(bitwig.notes.get(36).get(0.0).velocity() - 0.5) < 0.01, "same velocity");
     }
 
     private void drumMute() {
         drums();
-        pad(6, 0);
+        pad(4, 0);
         pad(0, 0);
         lit(Surface.padIndex(0, 0), Led.RED);
         require(bitwig.note(DRUM_CLIP, 0, 36).muted(), "note muted");
-        pad(6, 3); // a new note of a muted item is muted too
+        pad(4, 3); // a new note of a muted item is muted too
         bitwig.run(1000);
         require(bitwig.note(DRUM_CLIP, 24, 36).muted(), "new note muted");
         pad(0, 0);
         require(bitwig.notes.get(36).values().stream().noneMatch(FakeBitwig.Note::muted), "all unmuted");
         pad(0, 2); // no note yet
         lit(Surface.padIndex(0, 2), Led.RED);
-        pad(6, 1); // muting selected it: the steps are those of 42
+        pad(4, 1); // muting selected it: the steps are those of 42
         same(Set.of(8), notes(DRUM_CLIP, 42));
         pad(0, 0); // muting, then unmuting, selects too
-        pad(3, 2);
+        pad(2, 2);
         pad(0, 0);
-        pad(6, 7);
+        pad(4, 7);
         require(notes(DRUM_CLIP, 36).contains(56), "36 selected");
         same(Set.of(8), notes(DRUM_CLIP, 42));
     }
@@ -384,9 +462,9 @@ public class Tests {
     private void drumNewClip() {
         start();
         drumMachine();
-        bitwig.reaction = call -> { if (call.equals(SLOTS + ".createEmptyClip[0, 4]")) clip(DRUM_CLIP, 4.0); };
+        bitwig.reaction = call -> { if (call.equals(SLOTS + ".createEmptyClip[0, 8]")) clip(DRUM_CLIP, 8.0); };
         press(Surface.DRUMS);
-        pad(6, 1);
+        pad(4, 1);
         bitwig.run(2000);
         same(List.of(0.25), times(36));
         bitwig.reaction = call -> {};
@@ -397,10 +475,10 @@ public class Tests {
         drums();
         // Bitwig still reports the clip of scene 1 after scene 3, empty, was selected
         ((IndexedBooleanValueChangedCallback) bitwig.observers.get(SLOTS + ".addIsSelectedObserver")).valueChanged(2, true);
-        pad(6, 0);
+        pad(4, 0);
         bitwig.run(3000);
         same(Set.of(), notes(DRUM_CLIP, 36));
-        called(SLOTS + ".createEmptyClip[2, 4]");
+        called(SLOTS + ".createEmptyClip[2, 8]");
     }
 
     private void drumTrackFound() {
@@ -475,9 +553,9 @@ public class Tests {
 
     private void drumStretch() {
         drums();
-        pad(6, 0);
-        pad(6, 4);
-        pad(4, 0); // +1/128 of a bar: 1/32 beat
+        pad(4, 0);
+        pad(4, 4);
+        pad(3, 0); // +1/128 of a bar: 1/32 beat
         same(List.of(0.03125, 1.03125), times(36));
         side(5); // 1 beat per step: the offset keeps its length
         called(DRUM_CLIP + ".getLoopLength.set(16.0)");
@@ -485,18 +563,21 @@ public class Tests {
         same(List.of(0.03125, 4.03125), times(36));
         lit(Surface.sideIndex(5), Led.YELLOW);
         bitwig.run(300);
-        pad(1, 0); // -1/64 of a bar, wrapping to the end
+        for (int i = 0; i < 3; i++) pad(1, 0); // -1/64 of a bar, wrapping to the end
         same(List.of(3.9375, 15.9375), times(36));
-        pad(7, 7); // the 16 pads are steps at every length
+        pad(5, 7);
         same(List.of(3.9375, 14.9375, 15.9375), times(36));
         bitwig.run(2000);
         side(2); // 1/8 beat per step: still the real offset
         same(List.of(0.4375, 1.8125, 1.9375), times(36));
         bitwig.run(2000);
-        side(0); // 1/32 beat per step: the offset is one step
+        side(0); // 1/32 beat per step: no more than half a step
         called(DRUM_CLIP + ".getLoopLength.set(0.5)");
-        same(List.of(0.09375, 0.4375, 0.46875), times(36));
-        lit(Surface.padIndex(6, 0), light(Surface.padIndex(6, 4)));
+        same(List.of(0.109375, 0.453125, 0.484375), times(36));
+        lit(Surface.padIndex(4, 0), light(Surface.padIndex(4, 4)));
+        bitwig.run(2000);
+        side(3); // and the offset is back
+        same(List.of(0.9375, 3.6875, 3.9375), times(36));
         bitwig.run(2000);
         side(6); // only three items: nothing to scroll
         same(3, times(36).size());
@@ -506,30 +587,27 @@ public class Tests {
 
     private void oldOffsets() {
         drums();
-        // Saved by the first versions: 36 at +1/16 and 38 at -1/32, on steps 1 and 5
+        // Saved by the first versions: 36 at +1/16, a whole step, and 38 at -1/32
         ((com.bitwig.extension.callback.StringValueChangedCallback) bitwig.observers.get("host.getDocumentState.getStringSetting.addValueObserver"))
                 .valueChanged("Beat|0|36=2;Beat|0|38=-1;");
         FakeBitwig.Note note = new FakeBitwig.Note(0.5, 0.25, false);
         bitwig.notes.put(36, new TreeMap<>(Map.of(0.25, note, 1.25, note)));
         bitwig.notes.put(38, new TreeMap<>(Map.of(0.875, note, 3.875, note)));
-        lit(Surface.padIndex(5, 0), Led.pulse(Led.P_WHITE));
-        require(!light(Surface.padIndex(1, 1)).endsWith("00 00 00"), "-1/32 is on the top pad");
-        for (int col : new int[] {0, 4}) require(light(Surface.padIndex(6, col)).equals(light(Surface.padIndex(6, 0)).replace(String.format(" %02X ", Surface.padIndex(6, 0)), String.format(" %02X ", Surface.padIndex(6, col)))), "steps 1 and 5 lit");
-        pad(1, 1); // its lit pad: selects
-        pad(5, 0); // the pulsing pad of another drum: selects, moves nothing
-        same(List.of(0.25, 1.25), times(36));
-        same(List.of(0.875, 3.875), times(38));
+        require(!light(Surface.padIndex(1, 1)).endsWith("04 04 04"), "38 is early");
         side(4); // 1/2 beat per step, and back: the same pattern
-        same(List.of(0.25, 2.25), times(36));
+        same(List.of(0.5, 2.5), times(36));
         same(List.of(1.875, 7.875), times(38));
         bitwig.run(2000);
         side(3);
         same(List.of(0.25, 1.25), times(36));
+        same(List.of(0.875, 3.875), times(38));
         bitwig.run(2000);
-        pad(5, 0); // pressed again: brought to +1/64
-        same(List.of(0.0625, 1.0625), times(36));
+        pad(1, 1); // moves on from there
+        same(List.of(0.84375, 3.84375), times(38));
+        pad(2, 1);
+        same(List.of(0.0, 1.0), times(38));
         pad(3, 0);
-        same(List.of(0.0, 1.0), times(36));
+        same(List.of(0.28125, 1.28125), times(36));
     }
 
     private void drumLaunch() {
@@ -556,8 +634,9 @@ public class Tests {
         press(Surface.DOWN); // nothing copied
         notCalled("copySlotsOrScenes");
         lit(Surface.DOWN, Led.OFF);
-        pad(6, 0);
-        pad(5, 0); // +1/64
+        pad(4, 0);
+        pad(3, 0);
+        pad(3, 0); // +1/64
         pad(0, 2); // muted while empty
         press(Surface.UP);
         lit(Surface.UP, Led.GREEN);
@@ -591,14 +670,12 @@ public class Tests {
 
     private static final String LOOP = DRUM_CLIP + ".getLoopLength";
 
-    private void drumLongView() {
+    private void drumLong() {
         start();
         drumMachine();
         bitwig.reaction = call -> { if (call.equals(SLOTS + ".createEmptyClip[0, 8]")) clip(DRUM_CLIP, 8.0); };
         press(Surface.DRUMS);
         lit(Surface.DRUMS, Led.ORANGE);
-        press(Surface.DRUMS);
-        lit(Surface.DRUMS, Led.PINK);
         pad(7, 7); // step 32 of a new clip: two bars
         bitwig.run(2000);
         bitwig.reaction = call -> {};
@@ -607,11 +684,15 @@ public class Tests {
         same(List.of(0.0, 7.75), times(36));
         pad(3, 0); // +1/128
         same(List.of(0.03125, 7.78125), times(36));
+        pad(2, 0);
         pad(1, 0); // -1/128: the first step wraps to the end
         same(List.of(7.71875, 7.96875), times(36));
         pad(2, 0);
         same(List.of(0.0, 7.75), times(36));
         notCalled("getLoopLength.set");
+        press(Surface.DRUMS); // pressed again: the same rows
+        lit(Surface.DRUMS, Led.ORANGE);
+        lit(Surface.padIndex(7, 7), light(Surface.padIndex(4, 0)));
         side(4); // 1/2 beat per step: still 32 steps
         same(16.0, bitwig.values.get(LOOP));
         same(List.of(0.0, 15.5), times(36));
@@ -624,59 +705,36 @@ public class Tests {
         same(8.0, bitwig.values.get(LOOP));
         bitwig.run(2000);
         lit(Surface.sideIndex(3), Led.YELLOW); // not 16 steps of 1/2 beat
-        press(Surface.DRUMS);
-        lit(Surface.sideIndex(3), Led.YELLOW);
-        pad(6, 1); // the 16 step view does not cut the loop
-        same(8.0, bitwig.values.get(LOOP));
-        same(List.of(0.0, 0.25, 7.75), times(36));
-        press(Surface.SESSION);
-        press(Surface.DRUMS); // from another mode: the view it was left in
-        lit(Surface.DRUMS, Led.ORANGE);
     }
 
-    private void drumViewsLookOnly() {
-        drums();
-        pad(6, 0);
-        pad(5, 0); // +1/64: no pad for it in the other view
+    private void drumShort() {
+        drums(); // a pattern of 16 steps
+        pad(4, 0);
+        pad(3, 0);
+        pad(3, 0);
         bitwig.run(2000);
-        List<Double> before = times(36);
-        bitwig.calls.clear();
-        press(Surface.DRUMS);
-        lit(Surface.padIndex(3, 0), Led.pulse(Led.P_WHITE));
         lit(Surface.sideIndex(3), Led.YELLOW);
         lit(Surface.padIndex(6, 0), Led.OFF); // after the loop
         lit(Surface.padIndex(5, 0), Led.GREY);
-        press(Surface.DRUMS);
-        press(Surface.DRUMS);
-        notCalled("Step[");
-        notCalled("getLoopLength.set");
-        same(before, times(36));
         pad(4, 4); // a step inside the loop leaves it alone
         same(4.0, bitwig.values.get(LOOP));
         pad(6, 0); // a step after it makes it 32 steps long
         same(8.0, bitwig.values.get(LOOP));
         same(List.of(0.0625, 1.0625, 4.0625), times(36));
-        bitwig.set(T + ".name", "Bass");
-        bitwig.set(bitwig.matched.get(T + "/" + Model.DRUM_MACHINE) + "[0].exists", false);
-        bitwig.set(ALL + "[3].exists", true);
-        machine(ALL + "[3]");
-        press(Surface.DRUMS); // from another track: back to the drums, in the same view
-        called(ALL + "[3].selectInEditor[]");
-        lit(Surface.DRUMS, Led.PINK);
     }
 
     private void drumLoopAndBack() {
         Random random = new Random(3);
-        for (int run = 0; run < 20; run++) {
+        for (int run = 0; run < 40; run++) {
             drums();
-            press(Surface.DRUMS);
             int[] keys = {36, 38, 42};
             pad(7, 0); // 32 steps
             pad(7, 0);
             for (int col = 0; col < 3; col++) {
                 if (col > 0) pad(2, col);
                 for (int s = 0; s < 32; s++) if (random.nextInt(3) == 0) pad(4 + s / 8, s % 8);
-                pad(random.nextBoolean() ? 1 : 3, col);
+                int row = random.nextBoolean() ? 1 : 3;
+                for (int i = random.nextInt(9); i > 0; i--) pad(row, col);
             }
             bitwig.run(2000);
             same(8.0, bitwig.values.get(LOOP));
@@ -684,11 +742,9 @@ public class Tests {
             for (int key : keys) before.add(times(key));
             Map<Integer, String> shown = new TreeMap<>();
             for (int row = 4; row < 6; row++) for (int col = 0; col < 8; col++) shown.put(Surface.padIndex(row, col), light(Surface.padIndex(row, col)));
-            press(Surface.DRUMS);
             shifted(() -> side(3)); // 16 steps
             same(4.0, bitwig.values.get(LOOP));
             bitwig.run(2000);
-            press(Surface.DRUMS);
             shown.forEach((pad, led) -> same(led, light(pad)));
             shifted(() -> side(3)); // and back
             same(8.0, bitwig.values.get(LOOP));
@@ -696,13 +752,10 @@ public class Tests {
         }
         // A step after the loop with a silent note: pressing it makes it heard
         drums();
-        press(Surface.DRUMS);
         pad(6, 0);
         bitwig.run(2000);
-        press(Surface.DRUMS);
         shifted(() -> side(3));
         bitwig.run(2000);
-        press(Surface.DRUMS);
         require(!light(Surface.padIndex(6, 0)).endsWith("00 00 00"), "silent note shown");
         pad(0, 0);
         require(bitwig.notes.get(36).get(4.0).muted(), "muted with the others");
@@ -716,51 +769,55 @@ public class Tests {
     private void release(int row, int col) { midi(0x90, Surface.padIndex(row, col), 0); }
 
     private void drumVolume() {
-        for (boolean longView : new boolean[] {false, true}) {
-            drums();
-            String volume = PADS + "[38].volume.value";
-            int stepRow = longView ? 4 : 6, zero = longView ? 2 : 3;
-            if (longView) press(Surface.DRUMS);
-            pad(zero, 1); // selects 38
-            pad(stepRow, 0);
-            bitwig.calls.clear();
-            pad(0, 1); // the mute pad still mutes
-            pad(0, 1);
-            notCalled("volume");
-            pad(zero, 1); // its lit pad, pressed again
-            lit(Surface.padIndex(0, 1), Led.pulse(Led.P_WHITE)); // second of the drums on the left
-            pad(0, 7);
-            require(Math.abs((Double) bitwig.values.get(volume) - 0.7937) < 0.0001, "0 dB");
-            lit(Surface.padIndex(0, 7), Led.GREEN);
-            lit(Surface.padIndex(7, 4), Led.FADER_GREEN);
-            pad(7, 4);
-            require(Math.abs((Double) bitwig.values.get(volume) - 0.2510) < 0.0001, "-30 dB");
-            lit(Surface.padIndex(6, 4), Led.OFF);
-            bitwig.calls.clear();
-            pad(0, 0); // leaves, and mutes nothing
-            require(bitwig.calls.stream().allMatch(c -> c.contains("showPopupNotification")), "only leaves: " + bitwig.calls);
-            require(!light(Surface.padIndex(zero, 1)).endsWith("00 00 00"), "the grid is back");
-            same(List.of(0.0), times(38));
-            pad(stepRow, 0); // still 38
-            same(List.of(), times(38));
-            pad(zero, 1);
-            press(Surface.SESSION);
-            press(Surface.DRUMS); // left by a mode button too
-            pad(stepRow, 7);
-            same(List.of(1.75), times(38));
-            pad(zero, 1);
-            bitwig.set(T + ".position", 4); // another track is selected on screen
-            lit(Surface.padIndex(0, 7), Led.OFF);
-        }
+        drums();
+        String volume = PADS + "[38].volume.value";
+        pad(2, 1); // selects 38
+        pad(4, 0);
+        bitwig.calls.clear();
+        pad(0, 1); // the mute pad still mutes
+        pad(0, 1);
+        pad(2, 1); // pressed again: only the reset
+        lit(Surface.padIndex(0, 7), Led.OFF);
+        notCalled("volume");
+        pad(2, 0); // 36
+        bitwig.calls.clear();
+        shifted(() -> pad(0, 1)); // the volume of 38, and nothing else
+        require(bitwig.calls.stream().allMatch(c -> c.contains("showPopupNotification")), "only opens: " + bitwig.calls);
+        lit(Surface.padIndex(0, 1), Led.pulse(Led.P_WHITE)); // second of the drums on the left
+        pad(0, 7);
+        require(Math.abs((Double) bitwig.values.get(volume) - 0.7937) < 0.0001, "0 dB");
+        lit(Surface.padIndex(0, 7), Led.GREEN);
+        lit(Surface.padIndex(7, 4), Led.FADER_GREEN);
+        pad(7, 4);
+        require(Math.abs((Double) bitwig.values.get(volume) - 0.2510) < 0.0001, "-30 dB");
+        lit(Surface.padIndex(6, 4), Led.OFF);
+        bitwig.calls.clear();
+        pad(0, 0); // leaves, and mutes nothing
+        require(bitwig.calls.stream().allMatch(c -> c.contains("showPopupNotification")), "only leaves: " + bitwig.calls);
+        require(!light(Surface.padIndex(2, 1)).endsWith("00 00 00"), "the grid is back");
+        same(List.of(0.0), times(38));
+        pad(4, 0); // 38 is selected
+        same(List.of(), times(38));
+        shifted(() -> pad(3, 1)); // any pad above the steps
+        same(List.of(), times(38));
+        lit(Surface.padIndex(0, 1), Led.pulse(Led.P_WHITE));
+        press(Surface.SESSION);
+        press(Surface.DRUMS); // left by a mode button too
+        shifted(() -> pad(4, 7)); // a step is still a step
+        same(List.of(1.75), times(38));
+        shifted(() -> pad(1, 1));
+        bitwig.set(T + ".position", 4); // another track is selected on screen
+        lit(Surface.padIndex(0, 7), Led.OFF);
     }
 
     private void stepVolume() {
         drums();
-        pad(6, 0);
-        pad(6, 1);
+        pad(4, 0);
+        pad(4, 1);
+        pad(1, 0);
         pad(1, 0); // -1/64: the first step sounds at the end
         List<Double> before = times(36);
-        hold(6, 0);
+        hold(4, 0);
         same(before, times(36)); // nothing until the release
         bitwig.run(300);
         lit(Surface.padIndex(0, 7), Led.OFF);
@@ -768,7 +825,7 @@ public class Tests {
         lit(Surface.padIndex(0, 0), Led.pulse(Led.P_WHITE));
         lit(Surface.padIndex(0, 7), Led.OFF); // velocity 100: level 25 of 32
         lit(Surface.padIndex(7, 7), Led.YELLOW);
-        release(6, 0);
+        release(4, 0);
         same(before, times(36));
         pad(7, 5); // level 9
         require(Math.abs(bitwig.notes.get(36).get(3.9375).velocity() - 36 / 127.) < 1e-9, "velocity 36, got " + bitwig.notes.get(36).get(3.9375).velocity() * 127);
@@ -779,26 +836,26 @@ public class Tests {
         notCalled("volume");
         pad(7, 0); // leaves: no step added
         same(before, times(36));
-        pad(6, 1); // a short press still deletes
+        pad(4, 1); // a short press still deletes
         same(List.of(3.9375), times(36));
-        hold(7, 0); // an empty step: added at once, held for its volume
+        hold(5, 0); // an empty step: added at once, held for its volume
         same(List.of(1.9375, 3.9375), times(36));
         bitwig.run(500);
-        release(7, 0);
+        release(5, 0);
         same(List.of(1.9375, 3.9375), times(36));
         lit(Surface.padIndex(2, 0), Led.pulse(Led.P_WHITE)); // step 9, on the third line of four
         pad(0, 0);
-        hold(7, 0); // held while leaving the mode: nothing deleted, no fader later
+        hold(5, 0); // held while leaving the mode: nothing deleted, no fader later
         press(Surface.SESSION);
         press(Surface.DRUMS);
         bitwig.run(500);
-        release(7, 0);
+        release(5, 0);
         same(List.of(1.9375, 3.9375), times(36));
         require(!light(Surface.padIndex(1, 0)).endsWith("00 00 00"), "no fader");
-        hold(6, 0);
-        hold(7, 0); // two steps pressed together: both deleted
-        release(6, 0);
-        release(7, 0);
+        hold(4, 0);
+        hold(5, 0); // two steps pressed together: both deleted
+        release(4, 0);
+        release(5, 0);
         same(List.of(), times(36));
     }
 
@@ -827,10 +884,10 @@ public class Tests {
             drums();
             int[] keys = {36, 38, 42};
             for (int col = 0; col < 3; col++) {
-                if (col > 0) pad(3, col);
-                for (int s = 0; s < 16; s++) if (random.nextInt(3) == 0) pad(6 + s / 8, s % 8);
-                int offset = random.nextInt(5);
-                if (offset != 2) pad(1 + offset, col);
+                if (col > 0) pad(2, col);
+                for (int s = 0; s < 16; s++) if (random.nextInt(3) == 0) pad(4 + s / 8, s % 8);
+                int row = random.nextBoolean() ? 1 : 3;
+                for (int i = random.nextInt(9); i > 0; i--) pad(row, col);
             }
             List<List<Double>> before = new ArrayList<>();
             for (int key : keys) before.add(times(key));
@@ -895,11 +952,11 @@ public class Tests {
         bitwig.calls.clear();
         press(Surface.SESSION);
         press(Surface.DRUMS);
-        pad(3, 1);
+        pad(2, 1);
         notCalled("showInEditor");
         notCalled("getLoopLength.set");
-        pad(6, 0); // a first step makes the loop fit the 16 steps
-        called(DRUM_CLIP + ".getLoopLength.set(4.0)");
+        pad(4, 0); // a first step makes the loop fit the 32 steps
+        called(DRUM_CLIP + ".getLoopLength.set(8.0)");
     }
 
     private void samplesMode() {

@@ -3,24 +3,17 @@ package com.cyrilgendarme.launchpadmini;
 import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
 
 /** Arithmetic of the drum offsets, in ticks: the smallest offset, or half a step when steps are too short for it. */
 public final class DrumGrid {
-    /**
-     * The offsets of the pads are this fraction of a bar, and twice as much: 128 gives 1/128 and 1/64. For 1/64
-     * and 1/32, write 64 here. Nothing else to change (the tests expect 128).
-     */
+    /** One press moves a drum by this fraction of a bar (the tests expect 128). */
     public static final int SMALLEST_OFFSET = 128;
     public static final double TICK_BEATS = 4.0 / SMALLEST_OFFSET;
-    /** Names of the offsets from -2 ticks to 2. */
-    public static final String[] OFFSET_NAMES = {"-1/" + SMALLEST_OFFSET / 2, "-1/" + SMALLEST_OFFSET, "0",
-            "+1/" + SMALLEST_OFFSET, "+1/" + SMALLEST_OFFSET / 2};
 
     /** A note to move. {@code rewrite}: its place is taken until the others moved, so delete it first and write it again last. */
     public record Move(int from, int to, boolean rewrite) {}
-
-    /** The same offsets when steps are too short for them. */
-    public static final String[] SHORT_NAMES = {"-1 step", "-1/2 step", "0", "+1/2 step", "+1 step"};
 
     private DrumGrid() {}
 
@@ -29,6 +22,15 @@ public final class DrumGrid {
 
     /** True if a tick is shorter than the smallest offset. */
     public static boolean isShort(double stepBeats) { return stepBeats < 2 * TICK_BEATS - 1e-9; }
+
+    /** The offset, or the largest one on its side: a drum stays less than one step away from its steps. */
+    public static int limit(int offset, int perStep) { return Math.max(1 - perStep, Math.min(perStep - 1, offset)); }
+
+    public static String name(int offset, double stepBeats) {
+        if (offset == 0) return "0, on the steps";
+        String size = isShort(stepBeats) ? "1/2 step" : Math.abs(offset) + "/" + SMALLEST_OFFSET;
+        return (offset < 0 ? "-" : "+") + size;
+    }
 
     /** Tick at which a step sounds. Steps shifted before the start wrap to the end of the loop. */
     public static int tick(int step, int offset, int length, int perStep) {
@@ -45,14 +47,30 @@ public final class DrumGrid {
      * Bitwig since. Otherwise it is read from the notes, when they are all as far from their step.
      */
     public static int offset(Integer saved, BitSet ticks, int perStep) {
-        int rest = -1;
+        int known = saved != null ? limit(saved, perStep) : 0, rest = -1;
         for (int t = ticks.nextSetBit(0); t >= 0; t = ticks.nextSetBit(t + 1)) {
-            if (rest >= 0 && t % perStep != rest) return saved != null ? saved : 0;
+            if (rest >= 0 && t % perStep != rest) return known;
             rest = t % perStep;
         }
-        if (saved != null && (rest < 0 || Math.floorMod(saved, perStep) == rest)) return saved;
-        for (int offset : new int[] {0, 1, -1, 2, -2}) if (rest >= 0 && Math.floorMod(offset, perStep) == rest) return offset;
-        return 0;
+        if (rest < 0 || saved != null && Math.floorMod(known, perStep) == rest) return known;
+        return rest <= perStep / 2 ? rest : rest - perStep;
+    }
+
+    /**
+     * Where each note goes to be exactly on a step: the closest one, counted from the offset. When two notes
+     * want the same step, the second stays where it is, so that none is lost.
+     */
+    public static Map<Integer, Integer> snap(BitSet ticks, int offset, int length, int perStep) {
+        Map<Integer, Integer> places = new TreeMap<>();
+        BitSet taken = new BitSet();
+        for (int t = ticks.nextSetBit(0); t >= 0; t = ticks.nextSetBit(t + 1)) {
+            int place = Math.floorMod(Math.floorDiv(t - offset + perStep / 2, perStep) * perStep, length);
+            if (taken.get(place)) place = t;
+            while (taken.get(place)) place = (place + 1) % length;
+            taken.set(place);
+            places.put(t, place);
+        }
+        return places;
     }
 
     /** Order in which to move every note by {@code delta} ticks without one ever landing on another. */

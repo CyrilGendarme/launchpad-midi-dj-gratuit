@@ -3,28 +3,28 @@ package com.cyrilgendarme.launchpadmini;
 import com.bitwig.extension.controller.api.NoteStep;
 import com.bitwig.extension.controller.api.PinnableCursorClip;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
-import java.util.function.IntUnaryOperator;
+import java.util.Map;
 
 /**
  * The selected clip as a number of steps that fill its loop: the loop lasts the number of steps times the
- * length of a step. The clip is read in "ticks", at least two per step. A mode may show fewer steps than the
- * clip has, or more: only a step pressed after the loop, or {@link #fitLoop}, changes their number.
+ * length of a step. The clip is read in "ticks", at least two per step. The clip may have fewer steps than the
+ * pads show: only a step pressed after the loop, or {@link #switchLoop}, changes their number.
  */
 class Pattern {
     private final Model model;
     final PinnableCursorClip clip;
-    /** Numbers of steps that a clip can have. */
+    /** Numbers of steps that a clip can have, the smallest first. */
     private final int[] counts;
     final int choices;
-    /** Steps on the pads: a new clip gets as many. */
-    private int shown;
+    /** Steps on the pads, the largest of these numbers: a new clip gets as many. */
+    private final int shown;
     /** True for the ticks of {@link DrumGrid}, so that the drum offsets keep their length; false for two per step. */
     private final boolean fineTicks;
     /** Number of steps that patterns had before, or 0. */
     private final int oldSteps;
-    /** Offset of the notes of a key, in ticks. */
-    private final IntUnaryOperator offsetOf;
+    private final Offsets offsets;
     private double stepSize = -1;
     /** Shape just asked for, until Bitwig reports the new loop. */
     private String askedKey;
@@ -36,19 +36,23 @@ class Pattern {
         double beats() { return StepLengths.BEATS[length] * count; }
     }
 
-    Pattern(Model model, PinnableCursorClip clip, int[] counts, int choices, boolean fineTicks, int oldSteps, IntUnaryOperator offsetOf) {
+    /** How far the notes of a key are from their steps, in ticks. */
+    interface Offsets {
+        int of(int key);
+        /** The offset once steps have this many ticks. */
+        default int with(int key, int perStep) { return of(key); }
+    }
+
+    Pattern(Model model, PinnableCursorClip clip, int[] counts, int choices, boolean fineTicks, int oldSteps, Offsets offsets) {
         this.model = model;
         this.clip = clip;
         this.counts = counts;
-        shown = counts[0];
+        shown = counts[counts.length - 1];
         this.choices = choices;
         this.fineTicks = fineTicks;
         this.oldSteps = oldSteps;
-        this.offsetOf = offsetOf;
+        this.offsets = offsets;
     }
-
-    /** Changes the number of steps on the pads. Changes nothing in the clip. */
-    void show(int steps) { shown = steps; }
 
     int shown() { return shown; }
 
@@ -154,7 +158,7 @@ class Pattern {
         for (int key = 0; key < Model.KEYS; key++) {
             int here = from.count() * perStep, there = count * perStep;
             if (!hasNoteNear(here, perStep, key) && !hasNoteNear(there, perStep, key)) continue;
-            int offset = offsetOf.applyAsInt(key);
+            int offset = offsets.of(key);
             if (offset >= 0) continue;
             Note end = note(here + offset, key), other = note(there + offset, key);
             if (end != null) clip.clearStep(0, end.tick(), key);
@@ -174,19 +178,18 @@ class Pattern {
     private Note note(int tick, int key) {
         if (!Model.hasNote(clip, tick, key)) return null;
         NoteStep note = clip.getStep(0, tick, key);
-        return new Note(tick, key, 0, 0, note.velocity(), note.duration(), note.isMuted());
+        return new Note(tick, key, 0, note.velocity(), note.duration(), note.isMuted());
     }
 
-    /** Gives the loop as many steps as the pads show. */
-    void fitLoop() {
+    /** Switches the loop between the smallest and the largest number of steps. */
+    void switchLoop() {
         if (!exists() || busy) return;
         edit(() -> {
             Shape shape = shape();
-            if (shape.count() != shown) {
-                hold();
-                resize(shape, shown);
-            }
-            model.say("Loop: " + shown + " steps of " + name(shape.length()));
+            int count = shape.count() == shown ? counts[0] : shown;
+            hold();
+            resize(shape, count);
+            model.say("Loop: " + count + " steps of " + name(shape.length()));
         });
     }
 
@@ -225,7 +228,7 @@ class Pattern {
 
     private static String name(int length) { return StepLengths.NAMES[length] + (length < 6 ? " beat" : " beats"); }
 
-    private record Note(int tick, int key, int step, int offset, double velocity, double duration, boolean muted) {}
+    private record Note(int tick, int key, int step, double velocity, double duration, boolean muted) {}
 
     /** Notes of the clip, or null if one is not on a step or is after the loop. */
     private List<Note> notesOnSteps() {
@@ -236,23 +239,25 @@ class Pattern {
             Integer offset = null;
             for (int tick = 0; tick < ticks; tick++) {
                 if (!Model.hasNote(clip, tick, key)) continue;
-                if (offset == null) offset = offsetOf.applyAsInt(key);
+                if (offset == null) offset = offsets.of(key);
                 if (Math.floorMod(tick - offset, perStep) != 0) return null;
                 NoteStep note = clip.getStep(0, tick, key);
-                notes.add(new Note(tick, key, DrumGrid.step(tick, offset, ticks, perStep), offset, note.velocity(), note.duration(), note.isMuted()));
+                notes.add(new Note(tick, key, DrumGrid.step(tick, offset, ticks, perStep), note.velocity(), note.duration(), note.isMuted()));
             }
         }
         return notes;
     }
 
     private void rewrite(List<Note> notes, Shape from, Shape to) {
+        int perStep = ticksPerStep(to.length());
+        Map<Integer, Integer> moved = new HashMap<>();
+        for (Note note : notes) moved.computeIfAbsent(note.key(), key -> offsets.with(key, perStep));
         for (Note note : notes) clip.clearStep(0, note.tick(), note.key());
         look(to.length());
         setLoop(to);
-        int perStep = ticksPerStep(to.length());
         double ratio = StepLengths.BEATS[to.length()] / StepLengths.BEATS[from.length()];
         for (Note note : notes) {
-            int tick = DrumGrid.tick(note.step(), note.offset(), to.count() * perStep, perStep);
+            int tick = DrumGrid.tick(note.step(), moved.get(note.key()), to.count() * perStep, perStep);
             write(tick, note.key(), note.velocity(), note.duration() * ratio, note.muted());
         }
     }

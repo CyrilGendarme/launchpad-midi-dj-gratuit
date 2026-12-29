@@ -1,22 +1,28 @@
 package com.cyrilgendarme.launchpadmini;
 
 import com.bitwig.extension.controller.api.*;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.BitSet;
+import java.util.Deque;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
 /**
- * Drum sequencer. Each column is an item of the drum machine: mute on the first row, offset on the next ones.
- * The last rows are the steps of the selected item. Two views: five offsets and 16 steps, or three and 32.
+ * Drum sequencer. Each column is an item of the drum machine: mute on the first row, then earlier, back on the
+ * steps, and later. The last four rows are the 32 steps of the selected item.
  * A fader on the right columns takes over for the volume of one item, or of one step.
  */
 class DrumMode implements Mode, StepVolume.Steps {
     private static final int VELOCITY = 100, FIRST_KEY = 36;
-    private static final int STEPS = 16;
+    private static final int EARLIER = 1, RESET = 2, LATER = 3, STEP_ROW = 4;
+    /** Steps on the pads; a pattern can also have 16. */
     static final int MAX_STEPS = 32;
+    /** Longest wait, in milliseconds, for Bitwig to report moved notes. */
+    private static final int SETTLE = 500, SETTLE_CHECK = 20;
     private static final String TRACK = "Drums";
     /** Bitwig's own drum instruments for a new track, one per column: minimal house, from the most used to the least. */
     private static final List<String> KIT = List.of(
@@ -30,11 +36,15 @@ class DrumMode implements Mode, StepVolume.Steps {
             "38f52e07-2339-491e-9dd4-8bf6a95c2dae"); // v9 Ride
     private final Model model;
     private final Pattern pattern;
-    /** True for the view with 32 steps. */
-    private boolean longView;
     /** First item shown, selected item: places in the list of items. */
     private int firstItem, selected;
     private final StepVolume volume;
+
+    /** Presses on the offset pads that wait for the notes to be where the one before put them. */
+    private final Deque<Runnable> waiting = new ArrayDeque<>();
+    /** Where the notes of the last changed item will be, and on which clip; null once Bitwig reports them there. */
+    private Moved moved;
+    private record Moved(String clip, int key, BitSet ticks) {}
 
     /** Items muted while they have no note yet: their next notes are written muted. */
     private final Set<String> mutedEmpty = new HashSet<>();
@@ -45,7 +55,18 @@ class DrumMode implements Mode, StepVolume.Steps {
 
     DrumMode(Model model) {
         this.model = model;
-        pattern = new Pattern(model, model.drumClip, new int[] {STEPS, MAX_STEPS}, 6, true, 0, key -> offset(key, notes(key)));
+        pattern = new Pattern(model, model.drumClip, new int[] {16, MAX_STEPS}, 6, true, 0, new Pattern.Offsets() {
+            @Override
+            public int of(int key) { return offset(key, notes(key)); }
+
+            /** Short steps limit the offset for a while: the saved one comes back with longer steps. */
+            @Override
+            public int with(int key, int perStep) {
+                Integer saved = savedOffset(key);
+                int now = of(key);
+                return DrumGrid.limit(saved != null && DrumGrid.limit(saved, pattern.ticksPerStep()) == now ? saved : now, perStep);
+            }
+        });
         volume = new StepVolume(model, pattern, this);
     }
 
@@ -76,10 +97,7 @@ class DrumMode implements Mode, StepVolume.Steps {
 
     private int offset(int key, BitSet ticks) { return DrumGrid.offset(savedOffset(key), ticks, pattern.ticksPerStep()); }
 
-    /**
-     * Saved offset in ticks. The first versions counted in 1/32 of a note, up to 1/16, and saved without the
-     * fraction: those drums keep their offset, even the one that no pad has any more.
-     */
+    /** Saved offset in ticks. The first versions counted in 1/32 of a note, up to 1/16, and saved without the fraction. */
     private Integer savedOffset(int key) {
         Integer saved = model.memory.get(memoryKey(key));
         if (saved != null) return saved;
@@ -95,22 +113,6 @@ class DrumMode implements Mode, StepVolume.Steps {
             if (model.memory.get(memoryKey(key)) == null && savedOffset(key) != null) model.memory.put(memoryKey(key), savedOffset(key));
         }
     }
-
-    /** True if the offset is larger than those of the pads; the outer pad on its side then stands for it. */
-    private boolean isBeyond(int offset) { return Math.abs(offset) > largest(); }
-
-    /** Largest offset with a pad, in ticks. */
-    private int largest() { return longView ? 1 : 2; }
-
-    private int offsetRows() { return 2 * largest() + 1; }
-
-    /** First row of the steps, under the mutes and the offsets. */
-    private int stepRow() { return 1 + offsetRows(); }
-
-    /** Offset of a row, counted from the first offset row, and back. */
-    private int offsetAt(int row) { return row - largest(); }
-
-    private int rowOf(int offset) { return Math.max(-largest(), Math.min(largest(), offset)) + largest(); }
 
     private boolean isMuted(int key, BitSet ticks) {
         if (ticks.isEmpty()) return mutedEmpty.contains(memoryKey(key));
@@ -137,21 +139,8 @@ class DrumMode implements Mode, StepVolume.Steps {
         model.showEditorWhen(() -> model.isDrumTrackSelected(SampleMode.TRACK), model.drumClip);
     }
 
-    /** Changes the view, and nothing in the clip. From another track, goes back to the drum track first. */
     @Override
-    public void again() {
-        if (!model.isDrumTrackSelected(SampleMode.TRACK)) {
-            enter();
-            return;
-        }
-        volume.close();
-        longView = !longView;
-        pattern.show(longView ? MAX_STEPS : STEPS);
-        model.say("Drums: " + pattern.shown() + " steps");
-    }
-
-    @Override
-    public Led color() { return longView ? Led.PINK : Led.ORANGE; }
+    public Led color() { return Led.ORANGE; }
 
     /** Adds a track with the kit, next to the ones there are. */
     @Override
@@ -178,31 +167,30 @@ class DrumMode implements Mode, StepVolume.Steps {
         if (volume.pad(row, col)) return;
         List<Integer> items = items();
         clamp(items);
-        if (row >= stepRow()) {
+        if (row >= STEP_ROW) {
             Integer key = item(items, selected - firstItem);
-            int step = (row - stepRow()) * Model.SIZE + col;
+            int step = (row - STEP_ROW) * Model.SIZE + col;
             if (key != null) volume.pressStep(key, step, row, col);
             return;
         }
         Integer key = item(items, col);
         if (key == null) return;
-        if (row == 0) {
-            selected = firstItem + col;
-            toggleMute(key);
-        } else {
-            // The lit pad is the current offset: pressing it selects the item and moves nothing
-            int offset = offset(key, notes(key));
-            boolean wasSelected = selected == firstItem + col;
-            boolean selects = !wasSelected && isBeyond(offset) && rowOf(offset) == row - 1;
-            selected = firstItem + col;
-            if (wasSelected && offsetAt(row - 1) == offset) {
-                volume.open(key);
-                return;
-            }
-            boolean moves = pattern.exists() && offsetAt(row - 1) != offset && !selects;
-            if (moves) pattern.edit(() -> setOffset(key, offsetAt(row - 1)));
-            else model.say(name(key));
+        selected = firstItem + col;
+        if (row == 0) toggleMute(key); else pressOffset(key, row);
+    }
+
+    /** With shift, a pad above the steps opens the volume of its item. */
+    @Override
+    public void shiftPad(int row, int col) {
+        List<Integer> items = items();
+        clamp(items);
+        Integer key = item(items, col);
+        if (volume.isOpen() || row >= STEP_ROW || key == null) {
+            pad(row, col);
+            return;
         }
+        selected = firstItem + col;
+        volume.open(key);
     }
 
     @Override
@@ -220,19 +208,23 @@ class DrumMode implements Mode, StepVolume.Steps {
     @Override
     public void toggleStep(int key, int step, boolean wasSilent) {
         int length = pattern.ticks(), perStep = pattern.ticksPerStep();
-        BitSet ticks = notes(key);
+        BitSet ticks = notes(key), after = (BitSet) ticks.clone();
         int offset = offset(key, ticks);
         boolean found = false;
         for (int t = ticks.nextSetBit(0); t >= 0; t = ticks.nextSetBit(t + 1)) {
             if (DrumGrid.step(t, offset, length, perStep) == step) {
                 if (wasSilent) return;
                 clip().clearStep(0, t, key);
+                after.clear(t);
                 found = true;
             }
         }
+        int tick = DrumGrid.tick(step, offset, length, perStep);
+        if (!found) after.set(tick);
+        expect(key, after);
         if (found) return;
         boolean muted = isMuted(key, ticks);
-        pattern.write(DrumGrid.tick(step, offset, length, perStep), key, VELOCITY / 127.0, pattern.stepBeats(), muted);
+        pattern.write(tick, key, VELOCITY / 127.0, pattern.stepBeats(), muted);
     }
 
     private void toggleMute(int key) {
@@ -245,24 +237,76 @@ class DrumMode implements Mode, StepVolume.Steps {
         model.say(name(key) + (muted ? " muted" : " unmuted") + " in this clip");
     }
 
-    private void setOffset(int key, int target) {
-        int length = pattern.ticks(), perStep = pattern.ticksPerStep();
+    /** Each press moves the item from where the press before left it, however fast they come. */
+    private void pressOffset(int key, int row) {
+        String clip = model.clipKey();
+        if (!pattern.exists()) {
+            model.say(name(key));
+            return;
+        }
+        waiting.add(() -> {
+            if (!clip.equals(model.clipKey())) return;
+            // Nothing to do: do not touch the loop either
+            if (row == RESET && isOnSteps(key)) model.say(name(key) + ": on the steps");
+            else pattern.edit(() -> move(key, row));
+        });
+        if (waiting.size() == 1) runWaiting();
+    }
+
+    private void runWaiting() {
+        while (!waiting.isEmpty()) {
+            if (moved != null && moved.clip().equals(model.clipKey()) && !notes(moved.key()).equals(moved.ticks())) {
+                model.host.scheduleTask(this::runWaiting, SETTLE_CHECK);
+                return;
+            }
+            moved = null;
+            waiting.poll().run();
+        }
+    }
+
+    private boolean isOnSteps(int key) {
         BitSet ticks = notes(key);
+        return offset(key, ticks) == 0 && ticks.stream().allMatch(t -> t % pattern.ticksPerStep() == 0);
+    }
+
+    /** Has the next press on an offset pad wait until Bitwig reports these notes. */
+    private void expect(int key, BitSet ticks) {
+        Moved now = moved = new Moved(model.clipKey(), key, ticks);
+        model.host.scheduleTask(() -> { if (moved == now) moved = null; }, SETTLE);
+    }
+
+    private void move(int key, int row) {
+        BitSet ticks = notes(key);
+        int length = pattern.ticks(), perStep = pattern.ticksPerStep(), offset = offset(key, ticks);
+        int target = row == RESET ? 0 : DrumGrid.limit(offset + (row == LATER ? 1 : -1), perStep);
+        String limit = row != RESET && target == offset ? " (the furthest)" : "";
+        BitSet after = new BitSet();
         List<Runnable> rewrites = new ArrayList<>();
-        for (DrumGrid.Move move : DrumGrid.shift(ticks, target - offset(key, ticks), length, perStep)) {
-            if (move.rewrite()) {
-                NoteStep note = clip().getStep(0, move.from(), key);
-                double velocity = note.velocity(), duration = note.duration();
-                boolean muted = note.isMuted();
-                clip().clearStep(0, move.from(), key);
-                rewrites.add(() -> pattern.write(move.to(), key, velocity, duration, muted));
-            } else {
-                clip().moveStep(0, move.from(), key, move.to() - move.from(), 0);
+        if (row == RESET) {
+            for (Map.Entry<Integer, Integer> note : DrumGrid.snap(ticks, offset, length, perStep).entrySet()) {
+                after.set(note.getValue());
+                if (!note.getKey().equals(note.getValue())) rewrites.add(lift(key, note.getKey(), note.getValue()));
+            }
+        } else {
+            ticks.stream().forEach(t -> after.set(Math.floorMod(t + target - offset, length)));
+            for (DrumGrid.Move move : DrumGrid.shift(ticks, target - offset, length, perStep)) {
+                if (move.rewrite()) rewrites.add(lift(key, move.from(), move.to()));
+                else clip().moveStep(0, move.from(), key, move.to() - move.from(), 0);
             }
         }
         rewrites.forEach(Runnable::run);
         model.memory.put(memoryKey(key), target);
-        model.say(name(key) + ": offset " + (DrumGrid.isShort(pattern.stepBeats()) ? DrumGrid.SHORT_NAMES : DrumGrid.OFFSET_NAMES)[target + 2]);
+        expect(key, after);
+        model.say(name(key) + ": offset " + DrumGrid.name(target, pattern.stepBeats()) + limit);
+    }
+
+    /** Deletes a note; the result writes it again at its new place. */
+    private Runnable lift(int key, int from, int to) {
+        NoteStep note = clip().getStep(0, from, key);
+        double velocity = note.velocity(), duration = note.duration();
+        boolean muted = note.isMuted();
+        clip().clearStep(0, from, key);
+        return () -> pattern.write(to, key, velocity, duration, muted);
     }
 
     /** Up copies the pattern, down pastes it, left and right change scene. With shift, up and down change track. */
@@ -317,12 +361,13 @@ class DrumMode implements Mode, StepVolume.Steps {
         else model.say("No pattern in this scene yet");
     }
 
-    /** With shift, a step length gives the loop as many steps as the view shows, and the seventh arrow stops the track. */
+    /** With shift, a step length switches the loop between 16 and 32 steps, and the seventh arrow stops the track. */
     @Override
     public void shiftSide(int row) {
         volume.close();
+        moved = null;
         if (row == 6) model.track.stop();
-        else if (row < pattern.choices) pattern.fitLoop();
+        else if (row < pattern.choices) pattern.switchLoop();
         else side(row);
     }
 
@@ -330,6 +375,7 @@ class DrumMode implements Mode, StepVolume.Steps {
     @Override
     public void side(int row) {
         volume.close();
+        moved = null;
         if (row < pattern.choices) convertOldOffsets();
         if (row < pattern.choices) pattern.setLength(row);
         else if (row == 6) selected = firstItem = firstItem + Model.SIZE < items().size() ? firstItem + Model.SIZE : 0;
@@ -362,10 +408,11 @@ class DrumMode implements Mode, StepVolume.Steps {
             BitSet ticks = hasClip ? notes(key) : new BitSet();
             surface.pad(0, col, isMuted(key, ticks) ? Led.RED : ticks.isEmpty() ? Led.DIM_GREEN : Led.GREEN);
             int offset = offset(key, ticks);
-            for (int row = 0; row < offsetRows(); row++) {
-                boolean current = row == rowOf(offset);
-                surface.pad(row + 1, col, current && isBeyond(offset) ? Led.pulse(Led.P_WHITE) : current ? color(key, isSelected ? 1 : 0.3) : isSelected ? Led.GREY : Led.OFF);
-            }
+            Led idle = isSelected ? Led.GREY : Led.rgb(4, 4, 4);
+            int lit = offset < 0 ? EARLIER : offset > 0 ? LATER : RESET;
+            // The further the item is from its steps, the brighter
+            double far = offset == 0 ? 1 : 0.2 + 0.8 * Math.abs(offset) / Math.max(1, pattern.ticksPerStep() - 1);
+            for (int row = EARLIER; row <= LATER; row++) surface.pad(row, col, row == lit ? color(key, isSelected ? far : 0.3 * far) : idle);
         }
         Integer key = item(items, selected - firstItem);
         if (key != null) renderSteps(surface, key, hasClip);
@@ -383,7 +430,7 @@ class DrumMode implements Mode, StepVolume.Steps {
             // After the loop: dark, or dim where a silent note waits
             if (step >= steps) led = hasClip && isSilent(key, step - steps, offset, length, perStep) ? color(key, 0.1) : Led.OFF;
             if (step == playing) led = on.get(step) ? Led.WHITE : Led.DIM_GREEN;
-            surface.pad(stepRow() + step / Model.SIZE, step % Model.SIZE, led);
+            surface.pad(STEP_ROW + step / Model.SIZE, step % Model.SIZE, led);
         }
     }
 

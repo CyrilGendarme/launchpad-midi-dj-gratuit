@@ -51,6 +51,7 @@ public class Tests {
         tests.put("Keys again switches key and volume", t -> t.keysAgain());
         tests.put("volume of one drum", t -> t.drumVolume());
         tests.put("long press sets the volume of one step", t -> t.stepVolume());
+        tests.put("faders on all 32 steps, and between offsets", t -> t.fadersAndOffsets());
         tests.put("every note survives every step length", t -> t.stretchRandom());
         tests.put("notes between steps are kept in place", t -> t.keepInPlace());
         tests.put("Drums and User open the drum editor", t -> t.drumEditor());
@@ -857,6 +858,46 @@ public class Tests {
         release(4, 0);
         release(5, 0);
         same(List.of(), times(36));
+    }
+
+    private void fadersAndOffsets() {
+        drums();
+        for (int step = 0; step < 32; step++) {
+            int row = 4 + step / 8, col = step % 8;
+            hold(row, col);
+            bitwig.run(500);
+            release(row, col);
+            lit(Surface.padIndex(step / 4, step % 4), Led.pulse(Led.P_WHITE));
+            pad(7 - step % 8, 4 + step / 8);
+            pad(0, 0); // leaves
+        }
+        same(32, times(36).size());
+        List<Double> set = bitwig.notes.get(36).values().stream().map(FakeBitwig.Note::velocity).toList();
+        same(32L, set.stream().distinct().count()); // each step has the velocity chosen for it
+        pad(3, 0);
+        pad(3, 0);
+        same(0.0625, times(36).get(0));
+        same(set, bitwig.notes.get(36).values().stream().map(FakeBitwig.Note::velocity).toList()); // kept by an offset
+        bitwig.freeze(); // Bitwig has not reported the next move yet
+        pad(3, 0);
+        shifted(() -> pad(3, 0));
+        bitwig.unfreeze();
+        bitwig.run(600);
+        lit(Surface.padIndex(0, 0), Led.pulse(Led.P_WHITE));
+        same(0.09375, times(36).get(0));
+        pad(0, 4);
+        require(bitwig.values.get(PADS + "[36].volume.value") instanceof Double v && v > 0.25, "the drum's own volume");
+        same(set, bitwig.notes.get(36).values().stream().map(FakeBitwig.Note::velocity).toList());
+        press(Surface.DRUMS); // pressed again, it leaves the fader
+        hold(4, 3);
+        bitwig.run(500);
+        release(4, 3);
+        pad(0, 7);
+        same(1.0, bitwig.notes.get(36).get(0.84375).velocity());
+        pad(0, 0);
+        pad(2, 0);
+        same(0.75, times(36).get(3));
+        same(1.0, bitwig.notes.get(36).get(0.75).velocity()); // and by a reset
     }
 
     private void keysAgain() {
